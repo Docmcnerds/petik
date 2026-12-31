@@ -4,6 +4,7 @@ Studio clipper pribadi yang berjalan sepenuhnya di browser. Video panjang masuk,
 
 ## Yang bisa dilakukan
 
+- Ambil video dari tautan YouTube, TikTok, Instagram, Facebook, X, Google Drive, Dropbox, atau berkas video langsung, utuh maupun sebagian menitnya saja.
 - Transkrip otomatis dengan waktu per kata, lalu saran momen terbaik (bisa dibantu ChatGPT, Claude, Gemini, atau OpenRouter).
 - Split kamera dan layar untuk video streaming. Dua kotak digeser di video asli, hasilnya terlihat langsung, dan bisa dipakai di semua klip sekaligus.
 - Bingkai yang mengikuti wajah, potongan jeda otomatis, caption bergaya, hook, B-roll, musik, warna, dan efek kamera.
@@ -26,8 +27,18 @@ Model AI diunduh sekali saat pertama dipakai: transkrip 100 sampai 590 MB tergan
 
 ## Batasan
 
-- Website tidak bisa mengambil video langsung dari tautan YouTube atau TikTok. Simpan videonya ke perangkat dulu.
+- YouTube, TikTok, Instagram, dan situs sejenis menolak permintaan dari browser. Tautannya butuh Petik Tautan di PC Windows. Di ponsel, simpan videonya ke perangkat dulu.
 - Proyek tidak tersinkron antarperangkat.
+
+## Petik Tautan
+
+Program kecil di folder [pembantu](pembantu) yang mengambilkan video untuk website memakai [yt-dlp](https://github.com/yt-dlp/yt-dlp) dan ffmpeg. Unduh lewat dialog yang muncul saat menempel tautan, ekstrak, lalu klik dua kali `Nyalakan Petik Tautan.bat`. Butuh Python 3.10 ke atas.
+
+- Hanya mendengarkan di `127.0.0.1:17893` dan hanya melayani situs ini. Salinan sendiri bisa ditambahkan lewat variabel `PETIK_SITUS`.
+- Mendaftarkan alamat `petik-tautan://` untuk pengguna Windows saat ini, supaya website bisa menyalakannya. Alamat itu tidak menerima perintah apa pun.
+- Mati sendiri setelah 3 jam tidak dipakai. `Lepas Petik Tautan.bat` mematikan dan menghapus pendaftarannya.
+
+Ambil hanya video milikmu atau yang sudah diizinkan pemiliknya.
 
 ## Menyambungkan akun
 

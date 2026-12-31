@@ -11,9 +11,10 @@ import * as SO from './sosial.js';
 import * as T from './tayang.js';
 import { zip } from './zip.js';
 import { CAPS } from '../engine/presets.js';
+import * as L from './tautan.js';
 import { check, exportKit, makeCover, render } from './render.js';
 export { fileUrl } from './aset.js';
-export const VERSION = '2.1';
+export const VERSION = '2.2';
 const { UserError, Job, addJob, editProject, getClip, loadProject, newId, clone } = G, cta = (n, t) => n < t ? `Lanjut PART ${n + 1}` : 'Tamat. Ikuti untuk cerita berikutnya';
 const bump = c => { c.crev = (c.crev || 0) + 1; }, open = s => ({ provider: s.provider, model: s.model, whisper: s.whisper, brand: s.brand, presets: s.presets, censor: s.censor, hasKey: !!s.key, hasPexels: !!s.pexels });
 function opts(q) { const n = (k, d, a, b) => { const v = parseFloat(q[k]); return Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : d; }, o = { lang: String(q.lang || 'auto').slice(0, 40), mode: ['auto', 'whole', 'series'].includes(q.mode) ? q.mode : 'auto', want: Math.round(n('want', 10, 1, 40)), lo: n('lo', 20, 5, 300), hi: n('hi', 60, 8, 600), part: n('part', 60, 15, 600), focus: String(q.focus || '').slice(0, 300), tidy: ['1', 'true', true].includes(q.tidy), look: q.look === 'split' ? 'split' : 'auto', cap: CAPS[q.cap] ? q.cap : '', sub: ['id', 'en'].includes(q.sub) ? q.sub : '' }; if (o.hi < o.lo + 3) o.hi = o.lo + 3; return o; }
@@ -28,8 +29,19 @@ const R = {
     if (typeof b.model === 'string') o.model = b.model.trim().slice(0, 120); if (SIZES[b.whisper]) o.whisper = b.whisper; if (b.brand) o.brand = { ...cur.brand, ...Object.fromEntries(Object.entries(b.brand).filter(([k]) => k in G.DEFAULTS.brand)) }; for (const k of ['presets', 'censor']) if (Array.isArray(b[k])) o[k] = b[k].slice(0, 200); return open(await G.saveSettings(o));
   },
   'GET models': async () => ({ models: await M.listModels() }),
-  async 'GET projects'() { const l = await G.allProjects(); return { projects: l.map(({ id, name, created, updated, kind, status, error, source, clips }) => ({ id, name, created, updated, kind, status, error, source, clipCount: (clips || []).length })).sort((a, b) => (b.updated || 0) - (a.updated || 0)) }; },
+  async 'GET projects'() { const l = await G.allProjects(); return { projects: l.map(({ id, name, created, updated, kind, status, error, source, clips, asal }) => ({ id, name, created, updated, kind, status, error, source, asal, clipCount: (clips || []).length })).sort((a, b) => (b.updated || 0) - (a.updated || 0)) }; },
   async 'PUT projects/upload'({ q, file }) { if (kindOf(file) !== 'video') throw new UserError('Pilih berkas video (MP4, MOV, MKV, atau WEBM).'); const o = opts(q), p = await blank(file.name.replace(/\.[^.]+$/, ''), o.mode === 'series' ? 'series' : 'clip'); addJob(new Job('import', `Impor ${p.name}`, p.id), long(p.id, j => S.ingest(j, p.id, o, file))); return { id: p.id }; },
+  'GET tautan': async () => ({ siap: await L.hidup() }), 'POST tautan/perbarui': () => L.perbarui(),
+  // Video dari tautan: diunduh dulu ke folder proyek, lalu masuk alur impor yang sama
+  async 'POST projects/link'({ b }) {
+    const t = L.baca(b.url); if (!t) throw new UserError('Tautannya tidak valid. Tempel alamat lengkap, misalnya https://youtu.be/…'); const w = k => Math.max(0, Math.min(36e4, Math.round(+b[k]) || 0)), dari = w('dari'), sampai = w('sampai'); if (sampai && sampai <= dari) throw new UserError('Menit selesai harus sesudah menit mulai.');
+    if (!t.langsung || dari || sampai) { const s = await L.hidup(); if (s !== 'ya') throw new UserError(s === 'ditolak' ? 'Browser memblokir sambungan ke Petik Tautan.' : 'Petik Tautan belum menyala.', 409, { pembantu: s }); }
+    const o = opts(b), p = await blank('Video dari ' + t.situs, o.mode === 'series' ? 'series' : 'clip');
+    addJob(new Job('import', `Ambil dari ${t.situs}`, p.id), long(p.id, async j => {
+      let v; try { v = await L.ambil(j, t.url, { dari, sampai }, `proyek/${p.id}/`); if (!v.file?.size) throw new UserError('Tautan itu tidak berisi video.'); } catch (e) { await editProject(p.id, q => { q.status = 'error'; q.error = j.cancelled ? 'Dibatalkan.' : e instanceof UserError ? e.message : 'Video dari tautan ini gagal diambil. Coba lagi.'; q.asal = t.url; }).catch(() => { }); throw e; }
+      await editProject(p.id, q => { if (v.title) q.name = G.safeName(v.title, q.name, 90); q.asal = t.url; }); try { return await S.ingest(j, p.id, o, v.file); } finally { await G.remove(v.path).catch(() => { }); }
+    })); return { id: p.id };
+  },
   async 'POST script'({ b }) {
     const kind = b.kind === 'ad' ? 'ad' : 'idea'; if (kind === 'idea' && !String(b.info || '').trim()) throw new UserError('Tulis idenya dulu, minimal satu kalimat.'); if (kind === 'ad' && !String(b.name || '').trim()) throw new UserError('Isi nama produknya dulu.'); if (b.how === 'prompt') return { prompt: M.promptFor(kind, b) };
     const d = b.how === 'paste' ? M.parse(b.answer) : b.how === 'ai' ? M.parse(await M.ask(M.promptFor(kind, b))) : S.draft(kind, b), sc = (Array.isArray(d.scenes) ? d.scenes : []).filter(s => s?.text).slice(0, 20).map(s => ({ text: M.textOf(s.text, 600), visual: M.textOf(s.visual, 500), keyword: M.textOf(s.keyword, 60) })); if (!sc.length) throw new UserError('Naskah dari AI tidak berisi adegan. Coba minta ulang.');
