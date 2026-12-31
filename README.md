@@ -5,10 +5,10 @@ Studio clipper pribadi yang berjalan sepenuhnya di browser. Video panjang masuk,
 ## Yang bisa dilakukan
 
 - Ambil video dari tautan YouTube, TikTok, Instagram, Facebook, X, Google Drive, Dropbox, atau berkas video langsung, utuh maupun sebagian menitnya saja.
-- Transkrip otomatis dengan waktu per kata, lalu saran momen terbaik (bisa dibantu ChatGPT, Claude, Gemini, atau OpenRouter).
+- Transkrip otomatis dengan waktu per kata, lalu saran momen terbaik (bisa dibantu ChatGPT, Claude, Gemini, atau OpenRouter). Kata yang diragukan ditandai, bisa didengar, dan dibetulkan sekali untuk semua klip.
 - Split kamera dan layar untuk video streaming. Dua kotak digeser di video asli, hasilnya terlihat langsung, dan bisa dipakai di semua klip sekaligus.
 - Bingkai yang mengikuti wajah, potongan jeda otomatis, caption bergaya, hook, B-roll, musik, warna, dan efek kamera.
-- Watermark sendiri dan kartu penutup ajakan mengikuti akun, menempel otomatis di setiap klip.
+- Watermark sendiri yang menempel otomatis di setiap klip. Tidak ada teks pembuka, kartu penutup, atau ajakan yang ditambahkan tanpa diminta.
 - Caption dua bahasa, Indonesia dan Inggris, yang berganti dengan satu klik. Terjemahannya berjalan di perangkat.
 - Unggah dan jadwal ke YouTube dan Halaman Facebook, serta kirim ke TikTok, dengan teks yang berbeda untuk tiap platform.
 - Analisis tayangan, pola panjang video, jam tayang, dan gaya hook dari akun yang tersambung.
@@ -23,7 +23,7 @@ Studio clipper pribadi yang berjalan sepenuhnya di browser. Video panjang masuk,
 | Windows, Mac, Linux | Chrome atau Edge terbaru | Folder pilihanmu, termasuk di drive lain, atau ruang browser |
 | iPhone, iPad | Safari 26 atau lebih baru | Ruang browser |
 
-Model AI diunduh sekali saat pertama dipakai: transkrip 100 sampai 590 MB tergantung pilihan dan GPU, suara Indonesia 151 MB, suara Inggris 92 MB, penerjemah sekitar 110 MB per arah. Biarkan tab tetap terbuka selama video diproses.
+Model AI diunduh sekali saat pertama dipakai: transkrip 100 sampai 570 MB tergantung pilihan dan perangkat, suara Indonesia 151 MB, suara Inggris 92 MB, penerjemah sekitar 110 MB per arah. Biarkan tab tetap terbuka selama video diproses.
 
 ## Batasan
 

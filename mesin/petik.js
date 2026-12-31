@@ -1,5 +1,6 @@
 // Pengganti server: setiap perintah antarmuka dijawab langsung di halaman ini.
 import * as G from './gudang.js';
+import * as K from './koreksi.js';
 import * as M from './momen.js';
 import { keepHook } from '../engine/time.js';
 import { addAsset, delAsset, index, kindOf } from './aset.js';
@@ -14,9 +15,9 @@ import { CAPS } from '../engine/presets.js';
 import * as L from './tautan.js';
 import { check, exportKit, makeCover, render } from './render.js';
 export { fileUrl } from './aset.js';
-export const VERSION = '2.2';
-const { UserError, Job, addJob, editProject, getClip, loadProject, newId, clone } = G, cta = (n, t) => n < t ? `Lanjut PART ${n + 1}` : 'Tamat. Ikuti untuk cerita berikutnya';
-const bump = c => { c.crev = (c.crev || 0) + 1; }, open = s => ({ provider: s.provider, model: s.model, whisper: s.whisper, brand: s.brand, presets: s.presets, censor: s.censor, hasKey: !!s.key, hasPexels: !!s.pexels });
+export const VERSION = '2.3';
+const { UserError, Job, addJob, editProject, getClip, loadProject, newId, clone } = G;
+const bump = c => { c.crev = (c.crev || 0) + 1; }, open = s => ({ provider: s.provider, model: s.model, telinga: s.telinga, brand: s.brand, presets: s.presets, censor: s.censor, istilah: s.istilah, hasKey: !!s.key, hasPexels: !!s.pexels });
 function opts(q) { const n = (k, d, a, b) => { const v = parseFloat(q[k]); return Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : d; }, o = { lang: String(q.lang || 'auto').slice(0, 40), mode: ['auto', 'whole', 'series'].includes(q.mode) ? q.mode : 'auto', want: Math.round(n('want', 10, 1, 40)), lo: n('lo', 20, 5, 300), hi: n('hi', 60, 8, 600), part: n('part', 60, 15, 600), focus: String(q.focus || '').slice(0, 300), tidy: ['1', 'true', true].includes(q.tidy), look: q.look === 'split' ? 'split' : 'auto', cap: CAPS[q.cap] ? q.cap : '', sub: ['id', 'en'].includes(q.sub) ? q.sub : '' }; if (o.hi < o.lo + 3) o.hi = o.lo + 3; return o; }
 async function blank(name, kind) { const t = Date.now() / 1000; return G.putProject({ id: newId(), name: G.safeName(name, 'Proyek baru', 90), kind, created: t, status: 'importing', error: '', source: null, words: [], clips: [], lang: 'id', rev: 0 }); }
 // Selama kunci ini dipegang, tab lain tahu bahwa impornya masih berjalan.
@@ -26,10 +27,10 @@ const R = {
   async 'POST settings'({ b }) {
     const cur = await G.settings(), o = {}; if (b.provider === 'manual' || M.API[b.provider]) { o.provider = b.provider; if (b.provider !== cur.provider) o.key = o.model = ''; }
     for (const k of ['key', 'pexels']) if (typeof b[k] === 'string') { const v = b[k].trim(); if (/[^\x21-\x7e]/.test(v)) throw new UserError('Kunci API berisi karakter yang tidak wajar. Salin ulang kuncinya.'); o[k] = v; }
-    if (typeof b.model === 'string') o.model = b.model.trim().slice(0, 120); if (SIZES[b.whisper]) o.whisper = b.whisper; if (b.brand) o.brand = { ...cur.brand, ...Object.fromEntries(Object.entries(b.brand).filter(([k]) => k in G.DEFAULTS.brand)) }; for (const k of ['presets', 'censor']) if (Array.isArray(b[k])) o[k] = b[k].slice(0, 200); return open(await G.saveSettings(o));
+    if (typeof b.model === 'string') o.model = b.model.trim().slice(0, 120); if (SIZES[b.telinga]) o.telinga = b.telinga; if (Array.isArray(b.istilah)) o.istilah = [...new Set(b.istilah.map(x => M.textOf(x, 60).trim()).filter(Boolean))].slice(0, 60); if (b.brand) o.brand = { ...cur.brand, ...Object.fromEntries(Object.entries(b.brand).filter(([k]) => k in G.DEFAULTS.brand)) }; for (const k of ['presets', 'censor']) if (Array.isArray(b[k])) o[k] = b[k].slice(0, 200); return open(await G.saveSettings(o));
   },
   'GET models': async () => ({ models: await M.listModels() }),
-  async 'GET projects'() { const l = await G.allProjects(); return { projects: l.map(({ id, name, created, updated, kind, status, error, source, clips, asal }) => ({ id, name, created, updated, kind, status, error, source, asal, clipCount: (clips || []).length })).sort((a, b) => (b.updated || 0) - (a.updated || 0)) }; },
+  async 'GET projects'() { const l = await G.allProjects(); const puncak = l.filter(p => p.status === 'ready' && p.clips?.length && p.source?.w).sort((a, b) => (b.updated || 0) - (a.updated || 0)).slice(0, 3).flatMap(p => [...p.clips].sort((a, b) => (b.score ?? 0) - (a.score ?? 0)).slice(0, 3).map(({ exports: _, ...c }) => ({ ...clone(c), pid: p.id }))).slice(0, 3); return { puncak, projects: l.map(({ id, name, created, updated, kind, status, error, source, clips, asal }) => ({ id, name, created, updated, kind, status, error, source, asal, clipCount: (clips || []).length })).sort((a, b) => (b.updated || 0) - (a.updated || 0)) }; },
   async 'PUT projects/upload'({ q, file }) { if (kindOf(file) !== 'video') throw new UserError('Pilih berkas video (MP4, MOV, MKV, atau WEBM).'); const o = opts(q), p = await blank(file.name.replace(/\.[^.]+$/, ''), o.mode === 'series' ? 'series' : 'clip'); addJob(new Job('import', `Impor ${p.name}`, p.id), long(p.id, j => S.ingest(j, p.id, o, file))); return { id: p.id }; },
   'GET tautan': async () => ({ siap: await L.hidup() }), 'POST tautan/perbarui': () => L.perbarui(),
   // Video dari tautan: diunduh dulu ke folder proyek, lalu masuk alur impor yang sama
@@ -66,7 +67,8 @@ const R = {
       else if (b.op === 'restore') { G.checkId(b.clip?.id); if (p.clips.every(x => x.id !== b.clip.id)) p.clips.splice(Math.min(b.at | 0, p.clips.length), 0, clone(b.clip)); }
       else if (b.op === 'style') for (const x of mine) { for (const k of ['cap', 'hook', 'color', 'trans', 'cam', 'music', 'bar', 'wm', 'aspect', 'mask', 'audio']) if (k in b.style) x[k] = b.style[k] && typeof b.style[k] === 'object' ? { ...x[k], ...b.style[k] } : b.style[k]; if (b.style.mode) { const was = { ...x.layout }; x.layout.mode = b.style.mode; x.hook = keepHook(x.hook, was, x.layout); } bump(x); }
       else if (b.op === 'split') { const L = clone(b.layout); for (const x of mine) { const was = { ...x.layout }; Object.assign(x.layout, L); x.hook = keepHook(x.hook, was, x.layout); bump(x); } if (b.keep) p.split = L; }
-      else if (b.op === 'series') { const l = [...mine].sort((x, y) => x.range.s - y.range.s); l.forEach((x, i) => { x.part = { on: true, n: i + 1, total: l.length, cta: cta(i + 1, l.length) }; bump(x); }); }
+      else if (b.op === 'series') { const l = [...mine].sort((x, y) => x.range.s - y.range.s); l.forEach((x, i) => { x.part = { on: true, n: i + 1, total: l.length }; bump(x); }); }
+      else if (b.op === 'polos') for (const x of mine) { if (x.hook.on) { x.hook.on = false; bump(x); } }
       else if (b.op === 'post') { c = getClip(p, b.cid); c.post = { ...c.post, status: ['draft', 'ready', 'posted'].includes(b.status) ? b.status : c.post.status, date: String(b.date ?? c.post.date ?? '').slice(0, 16) }; if (b.texts) c.post.texts = Object.fromEntries(Object.keys(SO.NAMA).filter(k => b.texts[k]).map(k => [k, { title: M.textOf(b.texts[k].title, 255), text: M.textOf(b.texts[k].text, 5000) }])); bump(c); }
       else throw new UserError('Perintah tidak dikenal.');
     }); return { clip: c && clone(c) };
@@ -76,10 +78,12 @@ const R = {
   async 'POST projects/:pid/clips/:cid/broll'({ pid, cid }) { await S.ready(pid); return addJob(new Job('broll', 'Mencari B-roll', pid, cid), j => S.autoBroll(j, pid, cid)).view(); },
   async 'POST projects/:pid/clips/:cid/export'({ pid, cid }) { const p = await S.ready(pid); return addJob(new Job('project', `Paket editor: ${getClip(p, cid).title}`, pid, cid), j => exportKit(j, pid, cid)).view(); },
   async 'GET projects/:pid/clips/:cid/srt'({ pid, cid }) { const c = getClip(await loadProject(pid), cid); return { name: G.safeName(c.title) + '.srt', text: S.srt(c) }; },
+  async 'POST projects/:pid/transkrip'({ pid, b }) { const p = await S.ready(pid); if (G.busy(pid)) throw new UserError('Tunggu pekerjaan lain di proyek ini selesai dulu.'); return addJob(new Job('transkrip', `Transkrip ulang ${p.name}`, pid), j => S.dengarUlang(j, pid, b.lang)).view(); },
+  async 'POST projects/:pid/kata'({ pid, b }) { let r; await S.ready(pid); await editProject(pid, p => { r = K.terapkan(p, (b.ganti || []).slice(0, 2000).map(x => ({ ids: (x.ids || []).map(String), ke: M.textOf(x.ke, 200) }))); r.klip.forEach(bump); }); return { count: r.n, clips: r.klip.length }; },
   async 'POST projects/:pid/split'({ pid }) { const p = await S.ready(pid); return addJob(new Job('split', 'Mencari kamera', pid), j => S.autoSplit(p, j)).view(); },
   async 'POST projects/:pid/ai'({ pid, b }) {
-    const p = await S.ready(pid), c = b.cid ? getClip(p, b.cid) : null, q = { ...opts(b), lang: M.textOf(b.lang, 40) }; if (!p.words.length) throw new UserError('Video ini tidak punya ucapan yang terdeteksi, jadi AI tidak punya bahan.'); if (b.how === 'prompt') return { prompt: M.promptFor(b.task, q, p, c) };
-    const d = M.parse(b.how === 'paste' ? b.answer : await M.ask(M.promptFor(b.task, q, p, c)));
+    const p = await S.ready(pid), c = b.cid ? getClip(p, b.cid) : null, q = { ...opts(b), lang: M.textOf(b.lang, 40) }; if (!p.words.length) throw new UserError('Video ini tidak punya ucapan yang terdeteksi, jadi AI tidak punya bahan.'); const tanya = async () => b.task === 'koreksi' ? K.perintah(p.words, (await G.settings()).istilah) : M.promptFor(b.task, q, p, c); if (b.how === 'prompt') return { prompt: await tanya() };
+    const d = M.parse(b.how === 'paste' ? b.answer : await M.ask(await tanya())); if (b.task === 'koreksi') return { saran: K.saran(p.words, d) };
     if (b.task === 'moments') { const found = M.cleanMoments(d, p.words, p.source.dur); return { job: addJob(new Job('moments', `Menyiapkan ${found.length} klip`, pid), async j => { const st = await G.settings(), clips = []; for (const f of found) clips.push(await S.build(p, st, f, q)); await S.frameAll(j, p, clips, .02, .98); await editProject(pid, x => { x.clips = [...clips, ...x.clips]; }); return { count: clips.length }; }).view() }; }
     if (b.task === 'hooks') { const h = (Array.isArray(d.hooks) ? d.hooks : []).filter(Boolean).map(x => M.textOf(x, 80)); if (!h.length) throw new UserError('Jawaban AI tidak berisi hook. Coba minta ulang.'); return { hooks: h.slice(0, 8), title: M.textOf(d.title, 90), caption: M.textOf(d.caption, 600), hashtags: M.tagList(d.hashtags) }; }
     if (b.task === 'sebar') { const o = {}, tag = M.tagList(d.hashtags); for (const k of Object.keys(SO.NAMA)) { const v = typeof d[k] === 'string' ? { text: d[k] } : d[k]; if (v?.text) o[k] = { title: M.textOf(v.title, k === 'youtube' ? 100 : 255) || SO.teks(k, c).title, text: M.textOf(v.text, k === 'tiktok' ? 2200 : 5000) }; } if (!Object.keys(o).length) throw new UserError('Jawaban AI tidak berisi teks postingan. Coba minta ulang.'); return { texts: o, hashtags: tag }; }
@@ -110,7 +114,6 @@ const R = {
   async 'GET gallery'() { const sent = (await T.riwayat()).filter(x => x.state !== 'gagal'), have = new Set(await G.list('hasil')), out = []; for (const p of await G.allProjects()) for (const c of p.clips || []) { const exports = (c.exports || []).filter(e => have.has(e.file)); if (exports.length || c.post.date || c.post.status === 'posted') out.push({ pid: p.id, project: p.name, cid: c.id, title: c.title, caption: c.caption, hashtags: c.hashtags, score: c.score, post: c.post, exports, sent: sent.filter(x => x.cid === c.id).map(({ platform, state, url, at }) => ({ platform, state, url, at })) }); } return { items: out.sort((a, b) => (b.exports[0]?.at || 0) - (a.exports[0]?.at || 0)), kits: [...have].filter(n => n.endsWith('.zip')) }; },
   async 'DELETE gallery/:pid/:cid/:id'({ pid, cid, id }) { await editProject(pid, async p => { const c = getClip(p, cid); for (const e of c.exports || []) if (e.id === id) { await G.remove('hasil/' + e.file); if (e.cover) await G.remove('hasil/' + e.cover); } c.exports = c.exports.filter(e => e.id !== id); }); return { ok: true }; },
   async 'DELETE kits/:name'({ name }) { if (!/^[^\/\\]+\.zip$/.test(name)) throw new UserError('Berkas tidak dikenal.'); await G.remove('hasil/' + name); return { ok: true }; },
-  async 'POST penutup'() { const o = S.outroOf((await G.settings()).brand); if (!o.on || !(o.text || o.asset)) throw new UserError('Isi nama akun dan nyalakan kartu penutupnya dulu.'); let n = 0; for (const p of await G.allProjects()) if (p.status === 'ready' && p.clips?.length) await editProject(p.id, q => { for (const c of q.clips) { c.outro = { ...o }; bump(c); n++; } }); return { count: n }; },
   // Akun, unggahan, analisis, dan kampanye
   'GET akun': async () => ({ list: await SO.daftar(), back: SO.alamatMasuk(), origin: location.origin }),
   'POST akun/selesai': ({ b }) => SO.selesai(b),

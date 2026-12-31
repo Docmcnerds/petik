@@ -9,8 +9,8 @@ export const FONTS = {
 const FONT_DIR = new URL('../fonts/', import.meta.url).href;
 export async function loadFonts(assets = []) {
   const jobs = [];
-  for (const [n, [f]] of Object.entries(FONTS)) if (!loadFonts[n]) { loadFonts[n] = 1; jobs.push(new FontFace('PTK ' + n, `url(${FONT_DIR}${f}.woff2)`).load().then(x => document.fonts.add(x)).catch(() => { loadFonts[n] = 0; })); }
-  for (const a of assets) if (a.kind === 'font' && !loadFonts[a.id]) { loadFonts[a.id] = 1; jobs.push(assetFile(a.id).then(f => f.arrayBuffer()).then(b => new FontFace('PTK ' + a.id, b).load()).then(x => document.fonts.add(x)).catch(() => { loadFonts[a.id] = 0; })); }
+  for (const [n, [f]] of Object.entries(FONTS)) { loadFonts[n] ||= new FontFace('PTK ' + n, `url(${FONT_DIR}${f}.woff2)`).load().then(x => document.fonts.add(x)).catch(() => { loadFonts[n] = 0; }); jobs.push(loadFonts[n]); }
+  for (const a of assets) if (a.kind === 'font') { loadFonts[a.id] ||= assetFile(a.id).then(f => f.arrayBuffer()).then(b => new FontFace('PTK ' + a.id, b).load()).then(x => document.fonts.add(x)).catch(() => { loadFonts[a.id] = 0; }); jobs.push(loadFonts[a.id]); }
   await Promise.all(jobs);
 }
 export const fontCss = (name, size) => `${size}px "PTK ${name}", "Segoe UI", system-ui, sans-serif`;

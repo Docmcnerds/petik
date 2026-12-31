@@ -74,7 +74,7 @@ const chain = {};
 export function lock(name, f) { if (navigator.locks) return navigator.locks.request('petik-' + name, f); const p = (chain[name] || Promise.resolve()).then(f, f); chain[name] = p.catch(() => { }); return p; }
 
 // ---------- Pengaturan ----------
-export const DEFAULTS = { provider: 'manual', key: '', model: '', pexels: '', whisper: phone ? 'base' : 'small', presets: [], censor: [], brand: { name: '', handle: '', color: '#F0567A', wmText: '', wmAsset: '', wmOn: false, wmX: .9, wmY: .07, wmScale: 1, wmOp: .7, thumb: true, outOn: false, outText: '', outSub: '', outStyle: 'warna' } };
+export const DEFAULTS = { provider: 'manual', key: '', model: '', pexels: '', telinga: 'auto', presets: [], censor: [], istilah: [], brand: { name: '', handle: '', color: '#F0567A', wmText: '', wmAsset: '', wmOn: false, wmX: .9, wmY: .07, wmScale: 1, wmOp: .7, thumb: true } };
 export async function settings() { const s = await kvGet('pengaturan').catch(() => null) || {}; return { ...DEFAULTS, ...s, brand: { ...DEFAULTS.brand, ...s.brand } }; }
 export const saveSettings = p => lock('pengaturan', async () => { const s = { ...await settings(), ...p }; await kvSet('pengaturan', s); return s; });
 

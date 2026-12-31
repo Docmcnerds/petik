@@ -1,5 +1,7 @@
-import { html, useEffect, useRef, useState } from '../vendor/preact-htm.mjs';
+import { html, useEffect, useLayoutEffect, useRef, useState } from '../vendor/preact-htm.mjs';
 import { call, fileUrl, gudang } from '../mesin/petik.js';
+import { keluarDialog, pamit, tarik, useHitung, useTinta } from './gerak.js';
+export { useSusun } from './gerak.js';
 export { html, fileUrl, gudang };
 export * from '../vendor/preact-htm.mjs';
 
@@ -53,9 +55,9 @@ export async function copyToast(text, what) { (await copy(text)) ? toast(`${what
 // ---------- Pesan ----------
 export const toast = (msg, kind = '', action) => emit('toast', { id: uid(), msg, kind, action });
 export function Toasts() {
-  const [l, set] = useState([]);
-  useEffect(() => on('toast', t => { set(x => [...x.slice(-2), t]); setTimeout(() => set(x => x.filter(y => y.id !== t.id)), t.action ? 8000 : t.kind === 'bad' ? 9000 : 3200); }), []);
-  return html`<div class="toasts" role="status" aria-live="polite">${l.map(t => html`<div class=${cx('toast', t.kind)} key=${t.id}><span>${t.msg}</span>${t.action && html`<button onClick=${() => { t.action.run(); set(x => x.filter(y => y.id !== t.id)); }}>${t.action.label}</button>`}<button class="x" aria-label="Tutup pesan" onClick=${() => set(x => x.filter(y => y.id !== t.id))}><${I} n="x" /></button></div>`)}</div>`;
+  const [l, set] = useState([]), pergi = id => { set(x => x.map(y => y.id === id ? { ...y, pergi: 1 } : y)); setTimeout(() => set(x => x.filter(y => y.id !== id)), 220); };
+  useEffect(() => on('toast', t => { set(x => [...x.slice(-2), t]); setTimeout(() => pergi(t.id), t.action ? 8000 : t.kind === 'bad' ? 9000 : 3200); }), []);
+  return html`<div class="toasts" role="status" aria-live="polite">${l.map(t => html`<div class=${cx('toast', t.kind, t.pergi && 'pergi')} key=${t.id}>${t.kind !== 'bad' && !t.action && html`<${I} n="check" s=${18} />`}<span>${t.msg}</span>${t.action && html`<button onClick=${() => { t.action.run(); pergi(t.id); }}>${t.action.label}</button>`}<button class="x" aria-label="Tutup pesan" onClick=${() => pergi(t.id)}><${I} n="x" /></button></div>`)}</div>`;
 }
 export const guard = f => async (...a) => { try { return await f(...a); } catch (e) { if (e.status !== 401) toast(e.message, 'bad'); } };
 export function useBusy() { const [b, s] = useState(false); return [b, async f => { s(true); try { return await f(); } catch (e) { if (e.status !== 401) toast(e.message, 'bad'); } finally { s(false); } }]; }
@@ -75,12 +77,12 @@ export const Toggle = ({ label, value, onChange, hint }) => html`<label class="t
 export function Slider({ label, value, min = 0, max = 1, step = .01, onChange, fmt = v => Math.round(v * 100) + '%', def }) {
   return html`<label class="slider"><span>${label}<output>${fmt(value)}</output></span><input type="range" min=${min} max=${max} step=${step} value=${value} style=${`--p:${(value - min) / (max - min) * 100}%`} onInput=${e => onChange(+e.target.value)} onDblClick=${() => def !== undefined && onChange(def)} title=${def !== undefined ? 'Klik dua kali untuk mengembalikan' : undefined} /></label>`;
 }
-export const Seg = ({ label, value, options, onChange }) => html`<div class="segc" role="radiogroup" aria-label=${label}>${options.map(([v, t]) => html`<button type="button" role="radio" aria-checked=${v === value} class=${v === value && 'on'} onClick=${() => onChange(v)}>${t}</button>`)}</div>`;
+export const Seg = ({ label, value, options, onChange }) => html`<div class="segc tinta" ref=${useTinta(value)} role="radiogroup" aria-label=${label}>${options.map(([v, t]) => html`<button type="button" role="radio" aria-checked=${v === value} class=${v === value && 'on'} onClick=${() => onChange(v)}>${t}</button>`)}</div>`;
 export const Select = ({ value, onChange, options, ...p }) => html`<select value=${value} onChange=${e => onChange(e.target.value)} ...${p}>${Object.entries(options).map(([k, v]) => html`<option value=${k} selected=${k === value}>${v}</option>`)}</select>`;
 export const Color = ({ label, value, onChange, onClear }) => html`<span class="color"><label><input type="color" value=${(value || '#ffffff').slice(0, 7)} onInput=${e => onChange(e.target.value)} /><span>${label}</span></label>${onClear && value && html`<button type="button" aria-label=${'Kembalikan ' + label} onClick=${onClear}><${I} n="x" s=${14} /></button>`}</span>`;
 export function Dialog({ title, onClose, children, wide, foot }) {
   const r = useRef();
-  useEffect(() => { const d = r.current; d.showModal(); return () => d.close(); }, []);
+  useEffect(() => { const d = r.current; d.showModal(); tarik(d, () => tutup.current()); return () => { keluarDialog(d); d.close(); }; }, []); const tutup = useRef(); tutup.current = onClose;
   return html`<dialog ref=${r} class=${wide && 'wide'} onCancel=${e => { e.preventDefault(); onClose(); }} onMouseDown=${e => { if (e.target === r.current) onClose(); }}><div class="dlg"><header><h2>${title}</h2><${Btn} kind="ghost" icon="x" aria-label="Tutup" onClick=${onClose} /></header><div class="dbody">${children}</div>${foot && html`<footer>${foot}</footer>`}</div></dialog>`;
 }
 // Pengganti prompt() bawaan, yang tidak didukung semua browser.
@@ -90,14 +92,18 @@ export function Ask() {
   const end = r => { q.done(r); s(null); };
   return html`<${Dialog} title=${q.title} onClose=${() => end(null)}><form class="stackv" onSubmit=${e => { e.preventDefault(); if (v.trim()) end(v.trim()); }}><input aria-label=${q.title} value=${v} maxlength="90" onInput=${e => sv(e.target.value)} /><${Btn} kind="main" type="submit" disabled=${!v.trim()}>${q.ok}<//></form><//>`;
 }
+function Pop({ children }) { const r = useRef(), [atas, setA] = useState(false); useLayoutEffect(() => { const e = r.current, b = e.parentElement.getBoundingClientRect(), h = e.offsetHeight + 12; if (b.bottom + h > innerHeight && b.top > h) setA(true); }, []); useEffect(() => { const e = r.current; return () => pamit(e, { opacity: [1, 0], transform: ['none', 'scale(.97)'] }, 110); }, []); return html`<div class=${cx('pop', atas && 'atasnya')} ref=${r}>${children}</div>`; }
 export function Menu({ label = 'Lainnya', items, icon = 'more' }) {
   const [o, s] = useState(false), r = useRef();
   useEffect(() => { if (!o) return; const f = e => { if (e.type === 'keydown' ? e.key === 'Escape' : !r.current?.contains(e.target)) s(false); }; addEventListener('pointerdown', f); addEventListener('keydown', f); return () => { removeEventListener('pointerdown', f); removeEventListener('keydown', f); }; }, [o]);
-  return html`<div class="menu" ref=${r}><${Btn} kind="ghost" icon=${icon} aria-label=${label} aria-expanded=${o} onClick=${e => { e.stopPropagation(); s(!o); }} />${o && html`<div class="pop">${items.filter(Boolean).map(i => html`<button type="button" class=${i.bad && 'bad'} onClick=${e => { e.stopPropagation(); s(false); i.run(); }}><${I} n=${i.icon} s=${18} />${i.label}</button>`)}</div>`}</div>`;
+  return html`<div class="menu" ref=${r}><${Btn} kind="ghost" icon=${icon} aria-label=${label} aria-expanded=${o} onClick=${e => { e.stopPropagation(); s(!o); }} />${o && html`<${Pop}>${items.filter(Boolean).map(i => html`<button type="button" class=${i.bad && 'bad'} onClick=${e => { e.stopPropagation(); s(false); i.run(); }}><${I} n=${i.icon} s=${18} />${i.label}</button>`)}<//>`}</div>`;
 }
+// Gelombang kecil yang berdenyut selama ada pekerjaan
+export const Denyut = () => html`<span class="denyut" aria-hidden="true"><i /><i /><i /><i /></span>`;
 export const Bar = ({ v }) => html`<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow=${Math.round(v * 100)}><i style=${`transform:scaleX(${Math.max(.02, v)})`} /></div>`;
 export const FilePick = ({ accept, onFiles, multiple, children, kind = '', icon = 'plus', busy }) => { const r = useRef(); return html`<${Btn} kind=${kind} icon=${icon} busy=${busy} onClick=${() => r.current.click()}>${children}<//><input ref=${r} type="file" hidden accept=${accept} multiple=${multiple} onChange=${e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) onFiles(f); }} />`; };
-export const Sticker = ({ v }) => v == null ? null : html`<span class=${cx('sticker', v >= 85 ? 'top' : v >= 70 ? 'mid' : 'low')} aria-label=${`Skor ${v} dari 100`}><b>${v}</b></span>`;
+function Cap({ v, baru }) { const r = useRef(); useHitung(r, v, baru); return html`<span class=${cx('sticker', v >= 85 ? 'top' : v >= 70 ? 'mid' : 'low')} aria-label=${`Skor ${v} dari 100`}><b ref=${r}>${v}</b></span>`; }
+export const Sticker = ({ v, baru }) => v == null ? null : html`<${Cap} v=${v} baru=${baru} />`;
 
 export const LANGS = { auto: 'Deteksi otomatis', id: 'Indonesia', en: 'Inggris', ms: 'Melayu', jw: 'Jawa', su: 'Sunda', ar: 'Arab', ja: 'Jepang', ko: 'Korea', zh: 'Mandarin', hi: 'Hindi', es: 'Spanyol', pt: 'Portugis', fr: 'Prancis', de: 'Jerman', ru: 'Rusia', tr: 'Turki', th: 'Thailand', vi: 'Vietnam', tl: 'Tagalog', it: 'Italia', nl: 'Belanda', ur: 'Urdu', bn: 'Bengali', ta: 'Tamil' };
 

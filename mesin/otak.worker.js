@@ -1,6 +1,6 @@
 // Pekerja AI di latar: transkrip (Whisper), wajah (YuNet), dan suara (Akal, Kokoro). Semuanya berjalan di perangkat ini.
 import * as ort from '../vendor/ort/ort.mjs';
-import { env, pipeline, Tensor } from '../vendor/transformers.mjs';
+import { env, LogitsProcessor, LogitsProcessorList, pipeline, Tensor } from '../vendor/transformers.mjs';
 const V = new URL('../vendor/', import.meta.url).href, iso = self.crossOriginIsolated, cores = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) >> 1));
 ort.env.wasm.wasmPaths = V + 'ort/'; ort.env.wasm.numThreads = iso ? cores : 1; ort.env.logLevel = 'error';
 if (env.backends?.onnx?.wasm) { env.backends.onnx.wasm.wasmPaths = V + 'ort/'; env.backends.onnx.wasm.numThreads = iso ? cores : 1; }
@@ -20,12 +20,12 @@ async function grab(u, note) {
 }
 
 // ---------- Transkrip ----------
-const SIZES = { tiny: 'onnx-community/whisper-tiny_timestamped', base: 'onnx-community/whisper-base_timestamped', small: 'onnx-community/whisper-small_timestamped' };
+const SIZES = { tiny: 'onnx-community/whisper-tiny_timestamped', base: 'onnx-community/whisper-base_timestamped', small: 'onnx-community/whisper-small_timestamped', besar: 'onnx-community/whisper-large-v3-turbo_timestamped' };
 let asr = null, asrKey = '';
 async function loadAsr(size, say, force) {
   if (asr && asrKey === size && !force) return asr; await dropAsr(); const seen = {}; let gpu = false, f16 = false;
   if (!force) try { const a = await navigator.gpu?.requestAdapter(); gpu = !!a && !a.info?.isFallbackAdapter; f16 = !!a?.features.has('shader-f16'); } catch { }
-  const opt = d => ({ device: d, dtype: d === 'webgpu' ? { encoder_model: f16 ? 'fp16' : 'fp32', decoder_model_merged: 'q4' } : 'q8', progress_callback: p => { if (p.status === 'progress' && p.total > 1e6) { seen[p.file] = [p.loaded, p.total]; const v = Object.values(seen); say({ load: v.reduce((a, x) => a + x[0], 0), size: v.reduce((a, x) => a + x[1], 0) }); } } });
+  const opt = d => ({ device: d, dtype: size === 'besar' && d === 'webgpu' ? (f16 ? 'q4f16' : 'q4') : d === 'webgpu' ? { encoder_model: f16 ? 'fp16' : 'fp32', decoder_model_merged: 'q4' } : 'q8', progress_callback: p => { if (p.status === 'progress' && p.total > 1e6) { seen[p.file] = [p.loaded, p.total]; const v = Object.values(seen); say({ load: v.reduce((a, x) => a + x[0], 0), size: v.reduce((a, x) => a + x[1], 0) }); } } });
   try { asr = await pipeline('automatic-speech-recognition', SIZES[size] || SIZES.small, opt(gpu ? 'webgpu' : 'wasm')); } catch (e) { if (!gpu) throw e; console.warn('WebGPU gagal, pindah ke CPU:', e.message); gpu = false; asr = await pipeline('automatic-speech-recognition', SIZES[size] || SIZES.small, opt('wasm')); }
   asrKey = size; asr.petik = gpu ? 'gpu' : 'cpu'; return asr;
 }
@@ -35,11 +35,25 @@ async function detect(audio) { // bahasa apa yang diucapkan, dibaca dari token p
   const out = await asr.model({ input_features, decoder_input_ids: new Tensor('int64', [BigInt(sot)], [1, 1]) }), L = out.logits.data, off = L.length - out.logits.dims.at(-1); let best = 'id', top = -Infinity;
   for (const [k, id] of Object.entries(map)) if (L[off + id] > top) { top = L[off + id]; best = k.replace(/[<|>]/g, ''); } return best;
 }
+// Mencatat seberapa yakin Whisper pada tiap potongan kata, tanpa menjalankan modelnya dua kali.
+class Yakin extends LogitsProcessor {
+  constructor(eot) { super(); this.eot = eot; this.log = []; }
+  _call(ids, logits) { const d = logits.data; let top = -Infinity, at = 0, sum = 0; for (let i = 0; i < this.eot; i++) if (d[i] > top) { top = d[i]; at = i; } for (let i = 0; i < this.eot; i++) { const v = d[i] - top; if (v > -14) sum += Math.exp(v); } this.log.push([at, 1 / sum]); return logits; }
+}
+async function dengar({ audio, lang, istilah }) {
+  const g = asr.model.generation_config, tk = asr.tokenizer, eot = [g.eos_token_id].flat()[0], see = new Yakin(eot), list = new LogitsProcessorList(), o = { language: lang, task: 'transcribe', return_timestamps: 'word', no_repeat_ngram_size: 6, logits_processor: list }; list.push(see);
+  // Nama dan istilah diselipkan sebagai konteks, jadi Whisper lebih mungkin menulisnya dengan benar
+  if (istilah) o.decoder_input_ids = [...tk.encode('<|startofprev|>', { add_special_tokens: false }), ...tk.encode(' ' + istilah, { add_special_tokens: false }).slice(0, 160), g.decoder_start_token_id, g.lang_to_id[`<|${lang}|>`], g.task_to_id.transcribe];
+  let got = null; const asli = tk._decode_asr; tk._decode_asr = function (x, y) { got = x[0].tokens.map(Number); return asli.call(this, x, y); }; let r; try { r = await asr(audio, o); } finally { delete tk._decode_asr; if (tk._decode_asr !== asli) tk._decode_asr = asli; }
+  const out = r.chunks.map(c => ({ w: c.text, s: c.timestamp[0], e: c.timestamp[1] })), T = (got || []).filter(t => t < eot); let k = 0, at = 0, i = 0;
+  const p = T.map(t => { let j = k; while (j < see.log.length && see.log[j][0] !== t) j++; if (j < see.log.length) { k = j + 1; return see.log[j][1]; } return .3; }), end = T.map((_, n) => tk.decode(T.slice(0, n + 1)).length);
+  for (const w of out) { const z = at + w.w.length; let q = 1; for (; i < T.length && end[i] <= z; i++) if (/[\p{L}\p{N}]/u.test(tk.decode([T[i]]))) q = Math.min(q, p[i]); w.p = Math.round(q * 100) / 100; at = z; } return out;
+}
 const CMD = {
   init({ handle }) { root = handle; },
   async asrLoad({ size, cpu }, say) { const a = await loadAsr(size, say, cpu); return { device: a.petik, threads: ort.env.wasm.numThreads }; },
   async asrLang({ audio }) { return detect(audio); },
-  async asr({ audio, lang }) { const r = await asr(audio, { language: lang, task: 'transcribe', return_timestamps: 'word', no_repeat_ngram_size: 6 }); return r.chunks.map(c => ({ w: c.text, s: c.timestamp[0], e: c.timestamp[1] })); },
+  asr: dengar,
   async asrFree() { await dropAsr(); },
   terjemah, faces, facesReset() { prev = hist = null; }, speak,
 };

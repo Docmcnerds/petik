@@ -10,15 +10,14 @@ import { CAPS } from '../engine/presets.js';
 import { BISA, NAMA, tambah, terjemahkan } from './bahasa.js';
 
 export function wmOf(b) { return { on: !!(b.wmOn && (b.wmText || b.wmAsset)), text: b.wmText, asset: b.wmAsset, x: b.wmX, y: b.wmY, scale: b.wmScale, op: b.wmOp }; }
-export function outroOf(b) { return { on: !!b.outOn, dur: 2, style: b.outStyle || 'warna', text: b.outText || b.handle || b.wmText || '', sub: b.outSub || '', asset: b.wmAsset || '' }; }
 export function newClip(p, st, s, e, k = {}) {
   s = round(Math.max(0, s)); e = round(Math.min(p.source.dur, e)); const S = p.source, b = st.brand, L = p.split;
   return {
     id: newId(), title: k.title || 'Klip baru', caption: k.caption || '', hashtags: k.hashtags || [], score: k.score ?? null, why: k.why || '', keywords: k.keywords || [], range: { s, e }, segs: [{ s, e }], words: (p.words || []).filter(w => w.e > s && w.s < e).map(w => ({ ...w })),
     aspect: '9:16', layout: { mode: S.w === S.h ? 'fit' : 'fill', keys: [], ratio: .5, radius: 28, bg: '#12312B', a: { x: .5, y: .5, z: 1.6 }, b: { x: .5, y: .5, z: 1 }, frame: 'post', ...(L || {}) },
-    cap: { on: true, preset: 'petik', y: .74, scale: 1 }, hook: { on: !!k.hook, text: k.hook || '', preset: 'kertas', dur: 3.5, y: hookSpot(L), scale: 1 }, behind: { on: false, preset: 'raksasa', text: '', y: .3, scale: 1 }, texts: [], cards: [], broll: [], sfx: [],
+    cap: { on: true, preset: 'petik', y: .74, scale: 1 }, hook: { on: false, text: k.hook || '', preset: 'kertas', dur: 3.5, y: hookSpot(L), scale: 1 }, behind: { on: false, preset: 'raksasa', text: '', y: .3, scale: 1 }, texts: [], cards: [], broll: [], sfx: [],
     music: { asset: '', vol: .16, duck: true, offset: 0 }, audio: { voice: 1, enhance: false }, trans: { type: 'none', dur: .3 }, cam: { style: 'none', amount: .12, keys: [] }, color: { filter: 'asli', mix: 1, bright: 0, contrast: 0, sat: 0, temp: 0, vignette: 0, grain: 0, fx: 'none', lut: '' },
-    mask: 'none', bar: { on: false, color: b.color, pos: 'bottom' }, part: { on: false, n: 1, total: 1, cta: '' }, wm: wmOf(b), outro: outroOf(b), lang: p.lang, sub: 'asli', subs: {}, post: { status: 'draft', date: '' },
+    mask: 'none', bar: { on: false, color: b.color, pos: 'bottom' }, part: { on: false, n: 1, total: 1 }, wm: wmOf(b), lang: p.lang, sub: 'asli', subs: {}, post: { status: 'draft', date: '' },
   };
 }
 // Kotak kamera untuk mode split: wajah kecil yang menetap, paling dekat ke tepi layar.
@@ -38,11 +37,17 @@ export async function ingest(job, pid, o, file) {
     job.step(.01, 'Memeriksa video'); await need(file.size); navigator.storage.persist?.().catch(() => { });
     const info = await normalize(file, d + 'sumber', job, (x, n) => job.step(.01 + .19 * x, n)), f = await read(d + info.file); job.step(.2, 'Menyiapkan sampul'); await saveThumb(f, info.dur * .2, d + 'sampul.jpg', 480);
     const pk = info.hasAudio ? await peaks(f, info.dur, job, x => job.step(.21 + .06 * x, 'Membaca gelombang suara')) : []; await writeJson(d + 'gelombang.json', pk);
-    const st = await settings(), t = await transcribe(f, info.dur, pk, o.lang, st.whisper, job, (x, n) => job.step(x == null ? null : .27 + .55 * x, n));
+    const st = await settings(), t = await transcribe(f, info.dur, pk, o.lang, st, job, (x, n) => job.step(x == null ? null : .27 + .55 * x, n));
     const p = await editProject(pid, p => { p.source = { url: '', ...info }; p.words = t.words; p.lang = t.lang; });
     if (o.look === 'split' && info.w > info.h) { job.step(.82, 'Mencari kamera di layar'); p.split = await autoSplit(p, job); await editProject(pid, q => { q.split = p.split; }); }
     await makeClips(job, p, o); return { pid };
   } catch (e) { await setStatus(pid, { status: 'error', error: job.cancelled ? 'Impor dibatalkan.' : fail(e, 'Impor gagal di tengah jalan. Coba lagi.') }).catch(() => { }); throw e; }
+}
+// Dengarkan ulang video yang sudah ada. Potongan dan gaya klip dipertahankan, hanya kata-katanya yang diganti.
+export async function dengarUlang(job, pid, lang) {
+  const p = await ready(pid), st = await settings(), f = await read(`proyek/${pid}/${p.source.file}`), pk = await readJson(`proyek/${pid}/gelombang.json`, []); if (!f) throw new UserError('Video sumbernya sudah tidak ada.'); if (!pk.length) throw new UserError('Video ini tidak punya suara.');
+  const t = await transcribe(f, p.source.dur, pk, lang || p.lang, st, job, (x, n) => job.step(x == null ? null : .98 * x, n)); if (!t.words.length) throw new UserError('Tidak ada ucapan yang terdengar. Transkrip lamanya dibiarkan.');
+  await editProject(pid, q => { q.words = t.words; q.lang = t.lang; for (const c of q.clips) { const a = c.subs?.asli; if (a) Object.assign(c, { title: a.title || c.title, caption: a.caption ?? c.caption, hook: { ...c.hook, text: a.hook ?? c.hook.text } }); c.subs = {}; c.sub = 'asli'; c.lang = t.lang; c.words = t.words.filter(w => w.e > c.range.s && w.s < c.range.e).map(w => ({ ...w })); c.crev = (c.crev || 0) + 1; } }); return { count: t.words.length };
 }
 // Ambil contoh bingkai di sepanjang video, lalu tebak letak kameranya.
 export async function autoSplit(p, job) { const f = await read(`proyek/${p.id}/${p.source.file}`), D = p.source.dur, all = []; for (const k of [.12, .35, .6, .85]) all.push(...(await analyze(f, D * k, Math.min(D, D * k + 1.2), job)).people); const a = facecam(all); return { mode: 'gaming', ratioG: .36, gap: 0, a: a || { x: .12, y: .2, z: 3.5 }, b: { x: .5, y: .5, z: 1 }, found: !!a }; }
@@ -64,7 +69,7 @@ async function makeClips(job, p, o) {
 }
 export async function build(p, st, f, o) {
   const c = newClip(p, st, f.start - .08, f.end + .15, f);
-  if (f.part) { const [n, t] = f.part; c.part = { on: true, n, total: t, cta: n < t ? `Lanjut PART ${n + 1}` : 'Tamat. Ikuti untuk cerita berikutnya' }; }
+  if (f.part) { const [n, t] = f.part; c.part = { on: true, n, total: t }; }
   if (CAPS[o?.cap]) c.cap.preset = o.cap;
   if (o?.tidy) c.segs = await tight(p, c, .6, true); return c;
 }
@@ -106,7 +111,7 @@ export async function generate(job, pid, a) {
     const st = await settings(), sc = a.script, scenes = (sc.scenes || []).filter(x => String(x.text || '').trim()); if (!scenes.length) throw new UserError('Naskahnya masih kosong.');
     const words = [], spans = [], chunks = [], en = a.vlang === 'en', say = en ? String : spoken; let n = 0; const push = x => { chunks.push(x); n += x.length; }, hush = s => push(new Float32Array(Math.round(s * SR)));
     if (a.voice) { // rekaman suara sendiri: waktu katanya dibaca dari rekaman itu
-      const f = await assetFile(a.voice), s = f && await Sound.open(f); if (!s) throw new UserError('Rekaman suaranya tidak bisa dibaca.'); const D = Math.min(600, s.dur), pk = await peaks(f, D, job), t = await transcribe(f, D, pk, 'auto', st.whisper, job, (x, m) => job.step(x == null ? null : .03 + .5 * x, m)); if (!t.words.length) throw new UserError('Tidak ada ucapan yang terdengar di rekaman itu.');
+      const f = await assetFile(a.voice), s = f && await Sound.open(f); if (!s) throw new UserError('Rekaman suaranya tidak bisa dibaca.'); const D = Math.min(600, s.dur), pk = await peaks(f, D, job), t = await transcribe(f, D, pk, 'auto', st, job, (x, m) => job.step(x == null ? null : .03 + .5 * x, m)); if (!t.words.length) throw new UserError('Tidak ada ucapan yang terdengar di rekaman itu.');
       for (let i = 0; i < D; i += 20) push((await s.block(i, Math.round(Math.min(20, D - i) * SR), SR, 1))[0]); hush(.3); words.push(...t.words); const len = scenes.map(x => x.text.split(/\s+/).length), tot = len.reduce((x, y) => x + y, 0); let at = 0, from = 0;
       len.forEach((l, i) => { at += l; const k = Math.min(words.length - 1, Math.round(words.length * at / tot)), e = i === len.length - 1 ? n / SR : words[k].s; spans.push([from, Math.max(from + .3, e)]); from = Math.max(from + .3, e); });
     } else {
