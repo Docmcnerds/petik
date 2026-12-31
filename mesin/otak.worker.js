@@ -41,8 +41,16 @@ const CMD = {
   async asrLang({ audio }) { return detect(audio); },
   async asr({ audio, lang }) { const r = await asr(audio, { language: lang, task: 'transcribe', return_timestamps: 'word', no_repeat_ngram_size: 6 }); return r.chunks.map(c => ({ w: c.text, s: c.timestamp[0], e: c.timestamp[1] })); },
   async asrFree() { await dropAsr(); },
-  faces, facesReset() { prev = hist = null; }, speak,
+  terjemah, faces, facesReset() { prev = hist = null; }, speak,
 };
+
+// ---------- Terjemahan ----------
+const MT = { 'id-en': 'Xenova/opus-mt-id-en', 'en-id': 'Xenova/opus-mt-en-id' }; let mt = null, mtKey = '';
+async function terjemah({ texts, from, to }, say) {
+  const k = `${from}-${to}`; if (!MT[k]) throw Error('Pasangan bahasa ini belum tersedia.');
+  if (mtKey !== k) { await mt?.dispose?.(); mt = null; const seen = {}; mt = await pipeline('translation', MT[k], { dtype: 'q8', device: 'wasm', progress_callback: p => { if (p.status === 'progress' && p.total > 1e6) { seen[p.file] = [p.loaded, p.total]; const v = Object.values(seen); say({ load: v.reduce((a, x) => a + x[0], 0), size: v.reduce((a, x) => a + x[1], 0) }); } } }); mtKey = k; }
+  const out = []; for (const t of texts) { if (!/\p{L}/u.test(t)) { out.push(t); continue; } const dot = /[.!?…]$/.test(t), [r] = await mt(dot ? t : t + '.', { max_new_tokens: Math.min(400, 24 + t.split(/\s+/).length * 4), no_repeat_ngram_size: 4 }); let s = r.translation_text.trim(); if (!dot) s = s.replace(/\.$/, ''); out.push(s); } return out;
+}
 
 // ---------- Wajah ----------
 let yu = null, prev = null, hist = null; const N = 640;

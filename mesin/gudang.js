@@ -46,7 +46,7 @@ export async function moveTo(dst, note) {
   const src = root; if (!src) return; const files = [];
   const walk = async (d, path) => { for await (const [n, h] of d.entries()) h.kind === 'directory' ? await walk(h, [...path, n]) : files.push([path, n, h]); }; await walk(src, []);
   let i = 0; for (const [path, n, h] of files) { note?.(i++ / files.length); let d = dst; for (const p of path) d = await d.getDirectoryHandle(p, { create: true }); const w = await (await d.getFileHandle(n, { create: true })).createWritable(); await (await h.getFile()).stream().pipeTo(w); }
-  for (const k of ['proyek', 'aset', 'hasil', 'bunyi', 'model']) await src.removeEntry(k, { recursive: true }).catch(() => { }); urls.forEach(u => u.then(x => x && URL.revokeObjectURL(x))); urls.clear();
+  for (const k of ['proyek', 'aset', 'hasil', 'bunyi', 'model', 'tayang.json', 'kampanye.json']) await src.removeEntry(k, { recursive: true }).catch(() => { }); urls.forEach(u => u.then(x => x && URL.revokeObjectURL(x))); urls.clear();
 }
 const exists = async (d, parts) => { try { for (const p of parts) d = await d.getDirectoryHandle(p); return true; } catch { return false; } };
 const split = p => { const a = p.split('/'); return [a.slice(0, -1), a[a.length - 1]]; };
@@ -74,7 +74,7 @@ const chain = {};
 export function lock(name, f) { if (navigator.locks) return navigator.locks.request('petik-' + name, f); const p = (chain[name] || Promise.resolve()).then(f, f); chain[name] = p.catch(() => { }); return p; }
 
 // ---------- Pengaturan ----------
-export const DEFAULTS = { provider: 'manual', key: '', model: '', pexels: '', whisper: phone ? 'base' : 'small', presets: [], censor: [], brand: { name: '', handle: '', color: '#F0567A', wmText: '', wmAsset: '', wmOn: false, wmX: .9, wmY: .07, wmScale: 1, wmOp: .7, thumb: true } };
+export const DEFAULTS = { provider: 'manual', key: '', model: '', pexels: '', whisper: phone ? 'base' : 'small', presets: [], censor: [], brand: { name: '', handle: '', color: '#F0567A', wmText: '', wmAsset: '', wmOn: false, wmX: .9, wmY: .07, wmScale: 1, wmOp: .7, thumb: true, outOn: false, outText: '', outSub: '', outStyle: 'warna' } };
 export async function settings() { const s = await kvGet('pengaturan').catch(() => null) || {}; return { ...DEFAULTS, ...s, brand: { ...DEFAULTS.brand, ...s.brand } }; }
 export const saveSettings = p => lock('pengaturan', async () => { const s = { ...await settings(), ...p }; await kvSet('pengaturan', s); return s; });
 

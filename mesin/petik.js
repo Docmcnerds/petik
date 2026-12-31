@@ -6,12 +6,17 @@ import { addAsset, delAsset, index, kindOf } from './aset.js';
 import { catalog } from './bunyi.js';
 import { SIZES } from './ucap.js';
 import * as S from './studio.js';
+import * as B from './bahasa.js';
+import * as SO from './sosial.js';
+import * as T from './tayang.js';
+import { zip } from './zip.js';
+import { CAPS } from '../engine/presets.js';
 import { check, exportKit, makeCover, render } from './render.js';
 export { fileUrl } from './aset.js';
-export const VERSION = '2.0';
+export const VERSION = '2.1';
 const { UserError, Job, addJob, editProject, getClip, loadProject, newId, clone } = G, cta = (n, t) => n < t ? `Lanjut PART ${n + 1}` : 'Tamat. Ikuti untuk cerita berikutnya';
 const bump = c => { c.crev = (c.crev || 0) + 1; }, open = s => ({ provider: s.provider, model: s.model, whisper: s.whisper, brand: s.brand, presets: s.presets, censor: s.censor, hasKey: !!s.key, hasPexels: !!s.pexels });
-function opts(q) { const n = (k, d, a, b) => { const v = parseFloat(q[k]); return Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : d; }, o = { lang: String(q.lang || 'auto').slice(0, 40), mode: ['auto', 'whole', 'series'].includes(q.mode) ? q.mode : 'auto', want: Math.round(n('want', 10, 1, 40)), lo: n('lo', 20, 5, 300), hi: n('hi', 60, 8, 600), part: n('part', 60, 15, 600), focus: String(q.focus || '').slice(0, 300), tidy: ['1', 'true', true].includes(q.tidy), look: q.look === 'split' ? 'split' : 'auto' }; if (o.hi < o.lo + 3) o.hi = o.lo + 3; return o; }
+function opts(q) { const n = (k, d, a, b) => { const v = parseFloat(q[k]); return Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : d; }, o = { lang: String(q.lang || 'auto').slice(0, 40), mode: ['auto', 'whole', 'series'].includes(q.mode) ? q.mode : 'auto', want: Math.round(n('want', 10, 1, 40)), lo: n('lo', 20, 5, 300), hi: n('hi', 60, 8, 600), part: n('part', 60, 15, 600), focus: String(q.focus || '').slice(0, 300), tidy: ['1', 'true', true].includes(q.tidy), look: q.look === 'split' ? 'split' : 'auto', cap: CAPS[q.cap] ? q.cap : '', sub: ['id', 'en'].includes(q.sub) ? q.sub : '' }; if (o.hi < o.lo + 3) o.hi = o.lo + 3; return o; }
 async function blank(name, kind) { const t = Date.now() / 1000; return G.putProject({ id: newId(), name: G.safeName(name, 'Proyek baru', 90), kind, created: t, status: 'importing', error: '', source: null, words: [], clips: [], lang: 'id', rev: 0 }); }
 // Selama kunci ini dipegang, tab lain tahu bahwa impornya masih berjalan.
 const long = (pid, f) => job => G.lock('kerja-' + pid, () => f(job));
@@ -50,7 +55,7 @@ const R = {
       else if (b.op === 'style') for (const x of mine) { for (const k of ['cap', 'hook', 'color', 'trans', 'cam', 'music', 'bar', 'wm', 'aspect', 'mask', 'audio']) if (k in b.style) x[k] = b.style[k] && typeof b.style[k] === 'object' ? { ...x[k], ...b.style[k] } : b.style[k]; if (b.style.mode) { const was = { ...x.layout }; x.layout.mode = b.style.mode; x.hook = keepHook(x.hook, was, x.layout); } bump(x); }
       else if (b.op === 'split') { const L = clone(b.layout); for (const x of mine) { const was = { ...x.layout }; Object.assign(x.layout, L); x.hook = keepHook(x.hook, was, x.layout); bump(x); } if (b.keep) p.split = L; }
       else if (b.op === 'series') { const l = [...mine].sort((x, y) => x.range.s - y.range.s); l.forEach((x, i) => { x.part = { on: true, n: i + 1, total: l.length, cta: cta(i + 1, l.length) }; bump(x); }); }
-      else if (b.op === 'post') { c = getClip(p, b.cid); c.post = { status: ['draft', 'ready', 'posted'].includes(b.status) ? b.status : c.post.status, date: String(b.date ?? c.post.date ?? '').slice(0, 16) }; bump(c); }
+      else if (b.op === 'post') { c = getClip(p, b.cid); c.post = { ...c.post, status: ['draft', 'ready', 'posted'].includes(b.status) ? b.status : c.post.status, date: String(b.date ?? c.post.date ?? '').slice(0, 16) }; if (b.texts) c.post.texts = Object.fromEntries(Object.keys(SO.NAMA).filter(k => b.texts[k]).map(k => [k, { title: M.textOf(b.texts[k].title, 255), text: M.textOf(b.texts[k].text, 5000) }])); bump(c); }
       else throw new UserError('Perintah tidak dikenal.');
     }); return { clip: c && clone(c) };
   },
@@ -65,10 +70,24 @@ const R = {
     const d = M.parse(b.how === 'paste' ? b.answer : await M.ask(M.promptFor(b.task, q, p, c)));
     if (b.task === 'moments') { const found = M.cleanMoments(d, p.words, p.source.dur); return { job: addJob(new Job('moments', `Menyiapkan ${found.length} klip`, pid), async j => { const st = await G.settings(), clips = []; for (const f of found) clips.push(await S.build(p, st, f, q)); await S.frameAll(j, p, clips, .02, .98); await editProject(pid, x => { x.clips = [...clips, ...x.clips]; }); return { count: clips.length }; }).view() }; }
     if (b.task === 'hooks') { const h = (Array.isArray(d.hooks) ? d.hooks : []).filter(Boolean).map(x => M.textOf(x, 80)); if (!h.length) throw new UserError('Jawaban AI tidak berisi hook. Coba minta ulang.'); return { hooks: h.slice(0, 8), title: M.textOf(d.title, 90), caption: M.textOf(d.caption, 600), hashtags: M.tagList(d.hashtags) }; }
-    const L = d.lines || [], src = M.lines(c.words); if (L.length !== src.length) throw new UserError(`Jumlah baris terjemahan (${L.length}) tidak sama dengan aslinya (${src.length}). Minta AI mengulang dengan jumlah baris yang sama.`); const out = [];
+    if (b.task === 'sebar') { const o = {}, tag = M.tagList(d.hashtags); for (const k of Object.keys(SO.NAMA)) { const v = typeof d[k] === 'string' ? { text: d[k] } : d[k]; if (v?.text) o[k] = { title: M.textOf(v.title, k === 'youtube' ? 100 : 255) || SO.teks(k, c).title, text: M.textOf(v.text, k === 'tiktok' ? 2200 : 5000) }; } if (!Object.keys(o).length) throw new UserError('Jawaban AI tidak berisi teks postingan. Coba minta ulang.'); return { texts: o, hashtags: tag }; }
+    const from = B.asliTeks(c).words, L = d.lines || [], src = M.lines(from); if (L.length !== src.length) throw new UserError(`Jumlah baris terjemahan (${L.length}) tidak sama dengan aslinya (${src.length}). Minta AI mengulang dengan jumlah baris yang sama.`); const out = [];
     src.forEach((l, i) => { const tok = String(L[i]).split(/\s+/).filter(Boolean); if (!tok.length) tok.push('…'); const st = (l.e - l.s) / tok.length; tok.forEach((k, n) => out.push({ id: 't' + out.length, w: k, s: G.round(l.s + n * st), e: G.round(l.s + (n + 1) * st) })); }); return { words: out };
   },
-  async 'POST render'({ b }) { const p = await S.ready(b.pid), out = [], todo = []; for (const id of b.ids || []) { const c = getClip(p, id); if ([...G.jobs.values()].some(j => j.kind === 'render' && j.cid === id && !j.finished)) { if (b.ids.length === 1) throw new UserError('Klip ini sudah ada di antrean render.'); continue; } check(c); todo.push(c); } for (const c of todo) out.push(addJob(new Job('render', c.title, p.id, c.id), j => render(j, p.id, c.id, b)).view()); return { jobs: out }; },
+  // Terjemahan caption di perangkat ini. salinan: bahasa keduanya jadi klip tersendiri.
+  async 'POST projects/:pid/translate'({ pid, b, q }) {
+    const p = await S.ready(pid), to = b.to || q.to, ids = b.ids || [q.cid]; if (!B.BISA[p.lang]?.includes(to)) throw new UserError(p.lang === to ? `Ucapannya sudah berbahasa ${B.NAMA[to]}.` : 'Terjemahan otomatis baru tersedia untuk Indonesia dan Inggris.'); const list = ids.map(i => getClip(p, i)).filter(c => B.asliTeks(c).words.length); if (!list.length) throw new UserError('Klip ini tidak punya ucapan yang bisa diterjemahkan.');
+    return addJob(new Job('translate', `Terjemahan ${B.NAMA[to]}`, pid, list.length === 1 ? list[0].id : null), async j => {
+      for (const [i, c] of list.entries()) { const punya = (c.sub || 'asli') === to || c.subs?.[to]; if (punya && !b.copy) { await editProject(pid, y => { const k = y.clips.findIndex(z => z.id === c.id), n = k < 0 ? null : B.pakai(y.clips[k], to); if (!n || n === y.clips[k]) return false; y.clips[k] = n; bump(n); }); continue; } const T = await B.terjemahkan(j, c, p.lang, to, (x, n) => j.step((i + x) / list.length, n)); await editProject(pid, y => { const k = y.clips.findIndex(z => z.id === c.id); if (k < 0) return false; const old = y.clips[k]; if (b.copy) y.clips.splice(k + 1, 0, { ...B.tambah({ ...clone(old), id: newId(), exports: [], post: { status: 'draft', date: '' } }, to, T), crev: 0 }); else { y.clips[k] = B.tambah(old, to, T); bump(y.clips[k]); } }); } return { count: list.length };
+    }).view();
+  },
+  'POST projects/:pid/clips/:cid/translate': ({ pid, cid, q }) => R['POST projects/:pid/translate']({ pid, b: { ids: [cid], to: q.to }, q }),
+  // Semua hasil dalam satu ZIP: video, sampul, dan teks siap tempel
+  async 'POST unduh'({ b }) {
+    const files = [], names = new Set(); let size = 0; for (const { pid, cid } of b.items || []) { const c = getClip(await loadProject(pid), cid), e = c.exports?.[0], f = e && await G.read('hasil/' + e.file); if (!f) continue; const base = e.file.replace(/\.mp4$/, ''); if (names.has(base)) continue; names.add(base); files.push([`${base}.mp4`, f]); size += f.size; const s = e.cover && await G.read('hasil/' + e.cover); if (s) files.push([`${base}.jpg`, s]); files.push([`${base}.txt`, `\ufeffJudul\r\n${c.title}\r\n\r\nCaption\r\n${c.caption || ''}\r\n\r\nHashtag\r\n${c.hashtags.join(' ')}\r\n`]); }
+    if (!files.length) throw new UserError('Belum ada klip yang sudah dirender.'); if (size > 3.9e9) throw new UserError('Totalnya lebih dari 4 GB. Pilih sebagian klip dulu, atau salin langsung dari folder hasil.'); return { name: `Petik ${names.size} klip.zip`, count: names.size, blob: await zip(files) };
+  },
+  async 'POST render'({ b }) { const p = await S.ready(b.pid), out = [], todo = []; for (const id of b.ids || []) { const c = getClip(p, id); if ([...G.jobs.values()].some(j => j.kind === 'render' && j.cid === id && !j.finished)) { if (b.ids.length === 1) throw new UserError('Klip ini sudah ada di antrean render.'); continue; } check(c); todo.push(c); } for (const c of todo) out.push(addJob(new Job('render', c.title, p.id, c.id), async j => { const r = await render(j, p.id, c.id, b); if (b.kirim) await T.kirim({ items: [{ pid: p.id, cid: c.id, eid: r.id }], to: b.kirim }); return r; }).view()); return { jobs: out }; },
   async 'GET projects/:pid/clips/:cid/cover'({ pid, cid }) { const p = await S.ready(pid), c = getClip(p, cid); return { name: G.safeName(c.title) + ' sampul.jpg', blob: await makeCover(p, c) }; },
   'GET jobs': () => ({ jobs: [...G.jobs.values()].map(j => j.view()) }),
   async 'POST jobs/:id/cancel'({ id }) { const queued = G.jobs.get(id)?.state === 'queued', j = G.cancelJob(id); if (queued && ['import', 'generate'].includes(j.kind)) await S.setStatus(j.pid, { status: 'error', error: 'Dibatalkan sebelum mulai.' }).catch(() => { }); return j.view(); },
@@ -76,9 +95,28 @@ const R = {
   async 'DELETE assets/:id'({ id }) { await delAsset(id); return { ok: true }; },
   'GET stock': async ({ q }) => { if (!q.q?.trim()) throw new UserError('Tulis kata kunci dulu.'); return { items: await S.stock(q.q.trim().slice(0, 80), q.kind, q.page) }; },
   'POST stock': ({ b }) => S.stockAdd(String(b.url), b.name),
-  async 'GET gallery'() { const have = new Set(await G.list('hasil')), out = []; for (const p of await G.allProjects()) for (const c of p.clips || []) { const exports = (c.exports || []).filter(e => have.has(e.file)); if (exports.length || c.post.date || c.post.status === 'posted') out.push({ pid: p.id, project: p.name, cid: c.id, title: c.title, caption: c.caption, hashtags: c.hashtags, score: c.score, post: c.post, exports }); } return { items: out.sort((a, b) => (b.exports[0]?.at || 0) - (a.exports[0]?.at || 0)), kits: [...have].filter(n => n.endsWith('.zip')) }; },
+  async 'GET gallery'() { const sent = (await T.riwayat()).filter(x => x.state !== 'gagal'), have = new Set(await G.list('hasil')), out = []; for (const p of await G.allProjects()) for (const c of p.clips || []) { const exports = (c.exports || []).filter(e => have.has(e.file)); if (exports.length || c.post.date || c.post.status === 'posted') out.push({ pid: p.id, project: p.name, cid: c.id, title: c.title, caption: c.caption, hashtags: c.hashtags, score: c.score, post: c.post, exports, sent: sent.filter(x => x.cid === c.id).map(({ platform, state, url, at }) => ({ platform, state, url, at })) }); } return { items: out.sort((a, b) => (b.exports[0]?.at || 0) - (a.exports[0]?.at || 0)), kits: [...have].filter(n => n.endsWith('.zip')) }; },
   async 'DELETE gallery/:pid/:cid/:id'({ pid, cid, id }) { await editProject(pid, async p => { const c = getClip(p, cid); for (const e of c.exports || []) if (e.id === id) { await G.remove('hasil/' + e.file); if (e.cover) await G.remove('hasil/' + e.cover); } c.exports = c.exports.filter(e => e.id !== id); }); return { ok: true }; },
   async 'DELETE kits/:name'({ name }) { if (!/^[^\/\\]+\.zip$/.test(name)) throw new UserError('Berkas tidak dikenal.'); await G.remove('hasil/' + name); return { ok: true }; },
+  async 'POST penutup'() { const o = S.outroOf((await G.settings()).brand); if (!o.on || !(o.text || o.asset)) throw new UserError('Isi nama akun dan nyalakan kartu penutupnya dulu.'); let n = 0; for (const p of await G.allProjects()) if (p.status === 'ready' && p.clips?.length) await editProject(p.id, q => { for (const c of q.clips) { c.outro = { ...o }; bump(c); n++; } }); return { count: n }; },
+  // Akun, unggahan, analisis, dan kampanye
+  'GET akun': async () => ({ list: await SO.daftar(), back: SO.alamatMasuk(), origin: location.origin }),
+  'POST akun/selesai': ({ b }) => SO.selesai(b),
+  'GET akun/tiktok/info': () => SO.infoTiktok(),
+  'POST akun/:id': async ({ id, b }) => ({ list: await SO.atur(id, b) }),
+  'POST akun/:id/masuk': ({ id }) => SO.mulai(id),
+  'DELETE akun/:id': async ({ id }) => ({ list: await SO.putus(id) }),
+  'GET tayang': async () => ({ items: await T.riwayat() }),
+  'POST tayang': ({ b }) => T.kirim(b),
+  'POST tayang/:id/ulang': ({ id }) => T.ulang(id),
+  'DELETE tayang/:id': async ({ id }) => { await T.lupakan(id); return { ok: true }; },
+  'POST teks': async ({ b }) => { const c = getClip(await loadProject(b.pid), b.cid); return { texts: Object.fromEntries(Object.keys(SO.NAMA).map(k => [k, T.teksKlip(k, c)])), title: c.title, hashtags: c.hashtags }; },
+  'GET analisis': async ({ q }) => q.last ? await T.terakhir() : T.analisis(q.days),
+  async 'POST analisis/ai'({ b }) { const d = await T.terakhir(); if (!d) throw new UserError('Muat angkanya dulu.'); if (b.how === 'prompt') return { prompt: T.promptAnalisis(d) }; return T.bacaSaran(b.how === 'paste' ? b.answer : await M.ask(T.promptAnalisis(d))); },
+  'GET kampanye': async () => ({ items: await T.kampanye() }),
+  'POST kampanye': async ({ b }) => ({ items: await T.simpanKampanye(b) }),
+  'DELETE kampanye/:id': async ({ id }) => ({ items: await T.hapusKampanye(id) }),
+  'POST kampanye/:id/tautan': async ({ id, b }) => ({ items: await T.tautan(id, b) }),
   // Watermark dari Pengaturan dipasang ke semua klip yang sudah ada
   async 'POST watermark'() { const wm = S.wmOf((await G.settings()).brand); if (!wm.on) throw new UserError('Isi teks atau logo watermark dan nyalakan dulu.'); let n = 0; for (const p of await G.allProjects()) if (p.status === 'ready' && p.clips?.length) await editProject(p.id, q => { for (const c of q.clips) { c.wm = { ...wm }; bump(c); n++; } }); return { count: n }; },
 };

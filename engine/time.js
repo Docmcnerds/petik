@@ -2,6 +2,11 @@
 export const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
 export const lerp = (a, b, t) => a + (b - a) * t;
 export const total = segs => segs.reduce((a, s) => a + s.e - s.s, 0);
+// Kartu penutup menambah waktu di belakang potongan terakhir
+export const outroLen = c => c.outro?.on ? c.outro.dur || 2 : 0;
+export const lenOf = c => total(c.segs) + outroLen(c);
+// Kata yang benar-benar terucap. Saat caption memakai terjemahan, ucapan aslinya tersimpan di jalur "asli".
+export const voiceWords = c => c.subs?.asli?.words || c.words;
 export function toSrc(segs, t) {
   let at = 0;
   for (let i = 0; i < segs.length; i++) {

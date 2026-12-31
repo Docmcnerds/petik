@@ -25,3 +25,4 @@
 | Contoh suara perempuan `en-intl-f`, dipakai 9 bingkai terakhirnya | CC0-1.0 | https://huggingface.co/akal-lm/Akal-Voice-ID |
 | Kokoro-82M v1.0 ONNX | Apache-2.0 | https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX |
 | Whisper dengan waktu per kata, versi ONNX | Apache-2.0 | https://huggingface.co/onnx-community |
+| Opus-MT id-en dan en-id, versi ONNX | Apache-2.0 | https://huggingface.co/Helsinki-NLP |

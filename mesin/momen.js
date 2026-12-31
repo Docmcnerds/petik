@@ -1,5 +1,6 @@
 // Mencari momen terbaik. Tanpa AI luar pun jalan, dengan AI hasilnya lebih peka konteks.
 import { settings, UserError } from './gudang.js';
+import { voiceWords } from '../engine/time.js';
 const S = s => new Set(s.split(' '));
 const HOOK = S('ternyata rahasia jangan stop salah kenapa mengapa bagaimana gimana bayangin bayangkan coba masalahnya faktanya sebenarnya jujur percaya nggak gak tidak bukan never why how secret mistake truth actually imagine nobody wrong');
 const FEEL = S('gila parah takut sedih marah kaget nangis ketawa lucu bangga malu benci cinta sayang gagal sukses kaya miskin mati hidup hancur bahagia capek stres love hate afraid crazy amazing worst best fail success die money duit uang juta miliar triliun utang gaji bisnis');
@@ -10,7 +11,7 @@ export const norm = w => w.toLowerCase().replace(/[^\p{L}\p{N}_]/gu, '');
 export const isFiller = w => FILL.has(norm(w));
 const END = /[.!?…]$/;
 export function sentences(words) {
-  const out = []; let cur = []; const push = () => { out.push({ s: cur[0].s, e: cur[cur.length - 1].e, t: cur.map(x => x.w).join(' '), n: cur.length }); cur = []; };
+  const out = []; let cur = []; const push = () => { out.push({ s: cur[0].s, e: cur[cur.length - 1].e, t: cur.map(x => x.w).join(' '), n: cur.length, ws: cur }); cur = []; };
   words.forEach((w, i) => { cur.push(w); const n = words[i + 1], gap = n && n.seg === w.seg ? n.s - w.e : 9; if (END.test(w.w) || gap > .75 || (gap > .3 && cur.length > 22) || cur.length > 40) push(); });
   if (cur.length) push(); return out;
 }
@@ -78,10 +79,18 @@ ${transcript(project.words)}`;
 ${JSON_ONLY} Bentuknya: {"hooks":["",""],"title":"","caption":"","hashtags":["#a"]}
 
 Transkrip klip: ${text}`;
+  if (task === 'sebar') return `Tulis teks postingan untuk video pendek ini, disesuaikan dengan kebiasaan tiap platform. Setia pada isi video, jangan mengarang fakta. Pakai bahasa yang sama dengan transkrip.
+YouTube Shorts: judul maksimal 70 karakter yang memuat kata kunci pencarian, deskripsi 1 sampai 2 kalimat, ditutup 3 hashtag.
+TikTok: satu sampai dua kalimat santai yang memancing komentar, ditutup 3 sampai 5 hashtag.
+Facebook: 2 sampai 3 kalimat yang bercerita, ditutup satu pertanyaan, maksimal 2 hashtag.
+${JSON_ONLY} Bentuknya: {"youtube":{"title":"","text":""},"tiktok":{"text":""},"facebook":{"title":"","text":""},"hashtags":["#a"]}
+
+Judul klip: ${clip.title}
+Transkrip klip: ${text}`;
   if (task === 'translate') return `Terjemahkan setiap baris subtitle ke bahasa ${a.lang}. Pakai bahasa lisan yang alami dan singkat. Jumlah dan urutan baris harus sama persis.
 ${JSON_ONLY} Bentuknya: {"lines":["",""]}
 
-` + lines(clip.words).map((x, i) => `${i + 1}. ${x.t}`).join('\n');
+` + lines(voiceWords(clip)).map((x, i) => `${i + 1}. ${x.t}`).join('\n');
   if (task === 'ad' || task === 'idea') { const what = task === 'ad' ? `iklan produk afiliasi.\nProduk: ${a.name}\nHarga: ${a.price || '-'}\nInfo: ${a.info || '-'}\nJangan membuat klaim yang tidak ada di info produk.` : `video edukasi singkat dari ide ini: ${a.info}\nPastikan faktanya benar. Kalau ada hal yang belum pasti, katakan belum pasti.`; return `Tulis naskah ${what}
 Gaya: ${a.tone || 'santai dan akrab'}. Panjang total sekitar ${a.dur || 30} detik (kira-kira ${Math.floor((a.dur || 30) * 2.4)} kata). Bagi menjadi ${a.scenes || 5} adegan. Adegan pertama harus memancing perhatian. Tulis angka dan singkatan dengan ejaan lisan.
 ${JSON_ONLY} Bentuknya:

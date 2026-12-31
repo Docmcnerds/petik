@@ -1,7 +1,7 @@
 // Pencampur suara: potongan ucapan, sensor, musik yang mengecil saat bicara, efek suara, lalu disamakan ke -14 LUFS.
 import { SR, Sound, wholeSound } from './media.js';
 import { nap } from './gudang.js';
-import { toOut, total } from '../engine/time.js';
+import { lenOf, toOut, voiceWords } from '../engine/time.js';
 const TAU = 2 * Math.PI;
 function biquad(b, a) { const z = [0, 0, 0, 0]; return x => { for (let i = 0; i < x.length; i++) { const v = x[i], y = b[0] * v + b[1] * z[0] + b[2] * z[1] - a[0] * z[2] - a[1] * z[3]; z[1] = z[0]; z[0] = v; z[3] = z[2]; z[2] = y; x[i] = y; } }; }
 const hp = f => { const w = TAU * f / SR, al = Math.sin(w) / 1.414, c = Math.cos(w), n = 1 + al; return biquad([(1 + c) / 2 / n, -(1 + c) / n, (1 + c) / 2 / n], [-2 * c / n, (1 - al) / n]); };
@@ -19,8 +19,8 @@ class Loud { // pengukur ITU-R BS.1770
   get lufs() { const b = []; for (let i = 0; i + 4 <= this.p.length; i++) b.push((this.p[i] + this.p[i + 1] + this.p[i + 2] + this.p[i + 3]) / 4); if (!b.length && this.p.length) b.push(this.p.reduce((a, x) => a + x, 0) / this.p.length); const L = v => -.691 + 10 * Math.log10(v), avg = l => l.reduce((a, x) => a + x, 0) / l.length; let g = b.filter(v => v > 0 && L(v) > -70); if (!g.length) return -99; const t = L(avg(g)) - 10; g = g.filter(v => L(v) > t); return L(avg(g)); }
 }
 export async function makeMix(file, clip, hasAudio, resolve) {
-  const segs = clip.segs, dur = total(segs), N = Math.max(1, Math.round(dur * SR)), a = clip.audio || {}, m = clip.music || {}, snd = hasAudio && file ? await Sound.open(file) : null; let at = 0;
-  const S = segs.map((s, i) => { const n = Math.round((at + s.e - s.s) * SR) - Math.round(at * SR), o = { ...s, at: Math.round(at * SR), n, in: !(i && Math.abs(segs[i - 1].e - s.s) < .002), out: !(segs[i + 1] && Math.abs(segs[i + 1].s - s.e) < .002) }; at += s.e - s.s; return o; }), bleeps = (clip.words || []).filter(w => w.bleep);
+  const segs = clip.segs, dur = lenOf(clip), N = Math.max(1, Math.round(dur * SR)), a = clip.audio || {}, m = clip.music || {}, snd = hasAudio && file ? await Sound.open(file) : null; let at = 0;
+  const S = segs.map((s, i) => { const n = Math.round((at + s.e - s.s) * SR) - Math.round(at * SR), o = { ...s, at: Math.round(at * SR), n, in: !(i && Math.abs(segs[i - 1].e - s.s) < .002), out: !(segs[i + 1] && Math.abs(segs[i + 1].s - s.e) < .002) }; at += s.e - s.s; return o; }), bleeps = (voiceWords(clip) || []).filter(w => w.bleep);
   const get = async (id, max) => { const f = id && await resolve(id); return f ? wholeSound(f, max) : null; }, music = m.asset ? await get(m.asset, 1200) : null, fx = [], seen = {};
   for (const f of clip.sfx || []) { const t = toOut(segs, f.t); if (t == null) continue; const x = seen[f.asset] ||= await get(f.asset, 20); if (x) fx.push({ i: Math.round(t * SR), x, v: +(f.vol ?? .5) }); }
   async function* raw() {

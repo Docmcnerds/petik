@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><title>Kembali ke Petik</title><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
+<style>body{margin:0;min-height:100dvh;display:grid;place-content:center;justify-items:center;gap:14px;padding:24px;text-align:center;font:400 16px/1.5 "Segoe UI",system-ui,sans-serif;background:#EAF0EC;color:#15241E}h1{margin:0;font-size:24px}p{margin:0;max-width:36ch}a{display:inline-flex;align-items:center;min-height:48px;padding:0 20px;border-radius:12px;background:#D9315B;color:#fff;font-weight:600;text-decoration:none}</style></head>
+<body><h1 id="j">Menyambungkan akun</h1><p id="t">Sebentar, jawabannya diteruskan ke Petik.</p><a id="k" href="./#/akun" hidden>Kembali ke Petik</a>
+<script>
+// Halaman ini hanya meneruskan jawaban dari YouTube, Facebook, atau TikTok ke Petik di perangkat yang sama.
+(function(){var v={search:location.search,hash:location.hash,at:Date.now()},ada=/[?&#](access_token|code|error)=/.test(v.search+v.hash);history.replaceState(null,'',location.pathname);
+var j=document.getElementById('j'),t=document.getElementById('t'),k=document.getElementById('k');if(!ada){j.textContent='Tidak ada jawaban untuk diteruskan';t.textContent='Buka halaman Akun di Petik, lalu tekan Sambungkan.';k.hidden=false;return}
+localStorage.setItem('petik-masuk',JSON.stringify(v));if(localStorage.getItem('petik-masuk-cara')!=='jendela'){location.replace('./#/akun');return}
+new BroadcastChannel('petik-masuk').postMessage(1);setTimeout(function(){window.close();j.textContent='Selesai';t.textContent='Tutup jendela ini, lalu lanjutkan di Petik.';k.hidden=false},400)})();
+</script></body></html>

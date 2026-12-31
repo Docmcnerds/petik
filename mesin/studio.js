@@ -5,9 +5,12 @@ import { AudioBufferSource, CanvasSource, SR, Sound, audioBuffer, mk, mp4Out, no
 import { UserError, editProject, getClip, loadProject, newId, nap, putProject, read, readJson, round, safeName, settings, write, writeJson } from './gudang.js';
 import { speak, transcribe } from './ucap.js';
 import { analyze } from './wajah.js';
-import { hookSpot, toOut, total } from '../engine/time.js';
+import { hookSpot, toOut, total, voiceWords } from '../engine/time.js';
+import { CAPS } from '../engine/presets.js';
+import { BISA, NAMA, tambah, terjemahkan } from './bahasa.js';
 
 export function wmOf(b) { return { on: !!(b.wmOn && (b.wmText || b.wmAsset)), text: b.wmText, asset: b.wmAsset, x: b.wmX, y: b.wmY, scale: b.wmScale, op: b.wmOp }; }
+export function outroOf(b) { return { on: !!b.outOn, dur: 2, style: b.outStyle || 'warna', text: b.outText || b.handle || b.wmText || '', sub: b.outSub || '', asset: b.wmAsset || '' }; }
 export function newClip(p, st, s, e, k = {}) {
   s = round(Math.max(0, s)); e = round(Math.min(p.source.dur, e)); const S = p.source, b = st.brand, L = p.split;
   return {
@@ -15,7 +18,7 @@ export function newClip(p, st, s, e, k = {}) {
     aspect: '9:16', layout: { mode: S.w === S.h ? 'fit' : 'fill', keys: [], ratio: .5, radius: 28, bg: '#12312B', a: { x: .5, y: .5, z: 1.6 }, b: { x: .5, y: .5, z: 1 }, frame: 'post', ...(L || {}) },
     cap: { on: true, preset: 'petik', y: .74, scale: 1 }, hook: { on: !!k.hook, text: k.hook || '', preset: 'kertas', dur: 3.5, y: hookSpot(L), scale: 1 }, behind: { on: false, preset: 'raksasa', text: '', y: .3, scale: 1 }, texts: [], cards: [], broll: [], sfx: [],
     music: { asset: '', vol: .16, duck: true, offset: 0 }, audio: { voice: 1, enhance: false }, trans: { type: 'none', dur: .3 }, cam: { style: 'none', amount: .12, keys: [] }, color: { filter: 'asli', mix: 1, bright: 0, contrast: 0, sat: 0, temp: 0, vignette: 0, grain: 0, fx: 'none', lut: '' },
-    mask: 'none', bar: { on: false, color: b.color, pos: 'bottom' }, part: { on: false, n: 1, total: 1, cta: '' }, wm: wmOf(b), post: { status: 'draft', date: '' },
+    mask: 'none', bar: { on: false, color: b.color, pos: 'bottom' }, part: { on: false, n: 1, total: 1, cta: '' }, wm: wmOf(b), outro: outroOf(b), lang: p.lang, sub: 'asli', subs: {}, post: { status: 'draft', date: '' },
   };
 }
 // Kotak kamera untuk mode split: wajah kecil yang menetap, paling dekat ke tepi layar.
@@ -52,12 +55,17 @@ async function makeClips(job, p, o) {
     if (API[st.provider] && st.key && st.model && W.length) try { found = cleanMoments(parse(await ask(promptFor('moments', o, p))), W, dur); } catch (e) { job.step(); notice = `AI tidak menjawab, jadi momen dipilih dengan analisis lokal. ${e.message}`; }
     if (!found) found = dur > o.lo ? find(W, dur, o.want, o.lo, Math.min(o.hi, dur)) : []; if (!found.length) found = [{ start: 0, end: Math.min(dur, 600), title: p.name, score: 60, hashtags: tags(txt(W)) }];
   }
-  const clips = []; for (const f of found) clips.push(await build(p, st, f, o)); await frameAll(job, p, clips, .85, .99);
+  let clips = []; for (const f of found) clips.push(await build(p, st, f, o)); await frameAll(job, p, clips, .85, o.sub ? .94 : .99);
+  if (o.sub && o.sub !== p.lang && W.length) {
+    if (!BISA[p.lang]?.includes(o.sub)) notice = [notice, `Caption tetap memakai bahasa aslinya, karena terjemahan otomatis ke ${NAMA[o.sub]} belum tersedia untuk bahasa video ini.`].filter(Boolean).join(' ');
+    else try { const done = []; for (const [i, c] of clips.entries()) done.push(tambah(c, o.sub, await terjemahkan(job, c, p.lang, o.sub, (x, n) => job.step(.94 + .05 * (i + x) / clips.length, n)))); clips = done; } catch (e) { job.step(); console.warn('terjemah', e); notice = [notice, 'Captionnya belum diterjemahkan. Buka tab Kata di editor untuk mencoba lagi.'].filter(Boolean).join(' '); }
+  }
   await editProject(p.id, x => { x.clips = [...(x.clips || []), ...clips]; x.status = 'ready'; x.error = ''; x.notice = notice; });
 }
 export async function build(p, st, f, o) {
   const c = newClip(p, st, f.start - .08, f.end + .15, f);
   if (f.part) { const [n, t] = f.part; c.part = { on: true, n, total: t, cta: n < t ? `Lanjut PART ${n + 1}` : 'Tamat. Ikuti untuk cerita berikutnya' }; }
+  if (CAPS[o?.cap]) c.cap.preset = o.cap;
   if (o?.tidy) c.segs = await tight(p, c, .6, true); return c;
 }
 export async function frameAll(job, p, clips, lo, hi) {
@@ -66,8 +74,8 @@ export async function frameAll(job, p, clips, lo, hi) {
 }
 // Potong jeda dan kata pengisi. Jeda yang berisi suara keras (tawa, musik) dibiarkan.
 export async function tight(p, c, gap, fillers, pad = .09) {
-  const pk = await readJson(`proyek/${p.id}/gelombang.json`, []), { s: s0, e: e0 } = c.range, drop = w => w.cut || (fillers && isFiller(w.w)), ws = c.words.filter(w => w.e > s0 && w.s < e0 && !drop(w)); if (!ws.length) return [{ s: s0, e: e0 }];
-  const lv = (a, b) => { const i = Math.trunc(a * 40), j = Math.max(i + 1, Math.trunc(b * 40)); if (!pk.length || i >= pk.length) return 0; let t = 0, n = 0; for (let k = i; k < j && k < pk.length; k++) { t += pk[k]; n++; } return t / n; }, voice = ws.reduce((a, w) => a + lv(w.s, w.e), 0) / ws.length || 1, gone = c.words.filter(drop), out = [[Math.max(s0, ws[0].s - pad), ws[0].e]];
+  const pk = await readJson(`proyek/${p.id}/gelombang.json`, []), { s: s0, e: e0 } = c.range, drop = w => w.cut || (fillers && isFiller(w.w)), ws = voiceWords(c).filter(w => w.e > s0 && w.s < e0 && !drop(w)); if (!ws.length) return [{ s: s0, e: e0 }];
+  const lv = (a, b) => { const i = Math.trunc(a * 40), j = Math.max(i + 1, Math.trunc(b * 40)); if (!pk.length || i >= pk.length) return 0; let t = 0, n = 0; for (let k = i; k < j && k < pk.length; k++) { t += pk[k]; n++; } return t / n; }, voice = ws.reduce((a, w) => a + lv(w.s, w.e), 0) / ws.length || 1, gone = voiceWords(c).filter(drop), out = [[Math.max(s0, ws[0].s - pad), ws[0].e]];
   for (let i = 1; i < ws.length; i++) { const a = ws[i - 1], b = ws[i], g = b.s - a.e, x = gone.some(w => w.s >= a.e - .02 && w.e <= b.s + .02); if (x || (g > gap && lv(a.e + .05, b.s - .05) < voice * .55)) { const q = Math.min(pad, x ? .03 : g / 2); out[out.length - 1][1] = a.e + q; out.push([b.s - q, b.e]); } else out[out.length - 1][1] = b.e; }
   out[out.length - 1][1] = Math.min(e0, out[out.length - 1][1] + .18); return out.filter(([a, b]) => b - a > .08).map(([a, b]) => ({ s: round(a), e: round(b) }));
 }

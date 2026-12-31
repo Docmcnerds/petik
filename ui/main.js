@@ -1,6 +1,8 @@
 import { api, Ask, Bar, Btn, cx, gudang, guard, html, I, Mark, nudge, pollJobs, refreshState, render, store, toast, Toasts, useBusy, useEffect, useState, useStore } from './lib.js';
 import { Create, Gallery, Home, Project, Settings } from './pages.js';
 import { Editor } from './editor.js';
+import { Akun, dengarMasuk } from './akun.js';
+import { Analisis, Kampanye } from './analisis.js';
 import { recover } from '../mesin/petik.js';
 
 const parse = () => (location.hash.replace(/^#\/?/, '') || '').split('/').map(decodeURIComponent);
@@ -15,15 +17,15 @@ function Reopen({ onOk }) {
 }
 function App() {
   const [r, setR] = useState(parse), [st, setSt] = useState('load'), [err, setE] = useState('');
-  const go = async () => { await recover(); await refreshState(); setSt('ok'); pollJobs(); };
+  const go = async () => { await recover(); await refreshState(); setSt('ok'); pollJobs(); dengarMasuk(); };
   const boot = async () => { setSt('load'); try { if (await gudang.openStore()) await go(); else setSt('folder'); } catch (e) { console.error(e); setSt('err'); setE(e.message); } };
   useEffect(() => { const f = () => { setR(parse()); scrollTo(0, 0); }; addEventListener('hashchange', f); boot(); return () => removeEventListener('hashchange', f); }, []);
   if (st === 'load') return html`<p class="boot">Membuka Petik…</p>`; if (st === 'folder') return html`<${Reopen} onOk=${go} /><${Ask} /><${Toasts} />`;
   if (st === 'err') return html`<div class="pinpage"><h1>Petik belum bisa dibuka</h1><p>${err}</p><${Btn} kind="main" onClick=${boot}>Coba lagi<//></div>`;
   if (r[0] === 'p' && r[2]) return html`<${Editor} key=${r[2]} pid=${r[1]} cid=${r[2]} /><${Ask} /><${Toasts} />`;
-  const at = r[0] || '', nav = [['', 'home', 'Beranda'], ['galeri', 'grid', 'Galeri'], ['pengaturan', 'gear', 'Pengaturan']];
-  return html`<div class="shell"><nav class="side" aria-label="Menu utama"><a class="logo" href="#/"><${Mark} s=${32} />Petik</a>${nav.map(([k, i, t]) => html`<a class=${cx('nav', (at === k || (!k && ['p', 'buat', 'serial'].includes(at))) && 'on')} href=${'#/' + k} aria-current=${at === k ? 'page' : undefined}><${I} n=${i} />${t}</a>`)}</nav>
-    ${r[0] === 'p' ? html`<${Project} key=${r[1]} pid=${r[1]} />` : r[0] === 'buat' ? html`<${Create} key=${r[1]} kind=${r[1]} />` : r[0] === 'galeri' ? html`<${Gallery} />` : r[0] === 'pengaturan' ? html`<${Settings} />` : html`<${Home} />`}</div><${Queue} /><${Ask} /><${Toasts} />`;
+  const at = r[0] || '', nav = [['', 'home', 'Beranda'], ['galeri', 'grid', 'Galeri'], ['analisis', 'eye', 'Analisis'], ['kampanye', 'bag', 'Kampanye'], ['akun', 'link', 'Akun'], ['pengaturan', 'gear', 'Pengaturan']];
+  return html`<div class="shell"><nav class="side" aria-label="Menu utama"><a class="logo" href="#/"><${Mark} s=${32} />Petik</a>${nav.map(([k, i, t]) => html`<a class=${cx('nav', k === 'akun' && 'desk', (at === 'akun' && k === 'pengaturan') && 'onp', (at === k || (!k && ['p', 'buat', 'serial'].includes(at))) && 'on')} href=${'#/' + k} aria-current=${at === k ? 'page' : undefined}><${I} n=${i} />${t}</a>`)}</nav>
+    ${r[0] === 'p' ? html`<${Project} key=${r[1]} pid=${r[1]} />` : r[0] === 'buat' ? html`<${Create} key=${r[1]} kind=${r[1]} />` : r[0] === 'galeri' ? html`<${Gallery} />` : r[0] === 'pengaturan' ? html`<${Settings} />` : r[0] === 'analisis' ? html`<${Analisis} />` : r[0] === 'kampanye' ? html`<${Kampanye} />` : r[0] === 'akun' ? html`<${Akun} />` : html`<${Home} />`}</div><${Queue} /><${Ask} /><${Toasts} />`;
 }
 const show = () => render(html`<${App} />`, document.getElementById('app'));
 // Service worker membuat Petik bisa dibuka tanpa internet dan memberi mesin AI akses ke semua inti prosesor

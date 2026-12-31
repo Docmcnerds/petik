@@ -1,4 +1,4 @@
-import { clamp, ease, lerp, rnd, toSrc, total } from './time.js';
+import { clamp, ease, lerp, outroLen, rnd, toSrc, total } from './time.js';
 import { HOOKS, BEHIND, CAPS, fontCss } from './presets.js';
 import { capStyle, drawCaption, drawTitle, glyphs, pageAt, pages, quoteMark, rr } from './text.js';
 import { Grade, luts } from './grade.js';
@@ -41,12 +41,14 @@ function camera(clip, src, seg, presets) {
 
 export class Renderer {
   constructor(W, H) { this.grade = new Grade(); this.key = new Grade(); this.resize(W, H); }
-  resize(W, H) { if (this.W === W && this.H === H) return; this.cut2 = mk(W, H); this.W = W; this.H = H; this.base = mk(W, H); this.prev = mk(W, H); this.cut = mk(W, H); this.tiny = mk(48, 48); this.lay = mk(W, H); this.key2 = mk(2, 2); this.seg = null; this.hasPrev = false; }
+  // Latar kabur: diperkecil dengan perataan, lalu diperbesar bertahap supaya halus tanpa kotak-kotak
+  soft(im) { const step = (c, a, n) => { const t = c.getContext('2d'); t.imageSmoothingEnabled = true; t.imageSmoothingQuality = 'high'; t.drawImage(a, 0, 0, n, n); return c; }; let p = this.tiny; step(p, im, 48); for (const c of this.softs) p = step(c, p, c.width); return p; }
+  resize(W, H) { if (this.W === W && this.H === H) return; this.cut2 = mk(W, H); this.W = W; this.H = H; this.base = mk(W, H); this.prev = mk(W, H); this.cut = mk(W, H); this.tiny = mk(48, 48); this.softs = [mk(96, 96), mk(192, 192), mk(384, 384)]; this.lay = mk(W, H); this.key2 = mk(2, 2); this.seg = null; this.hasPrev = false; }
   reset() { this.seg = null; this.hasPrev = false; }
 
   layout(x, W, H, clip, im, iw, ih, src, cam) {
     const L = clip.layout, k = camAt(L.keys, src), z = cam.z * k.z, cx = k.x + cam.x, cy = k.y + cam.y, bg = L.bg || '#12312B';
-    const blurBg = (dim = .35) => { const t = this.tiny.getContext('2d'); t.drawImage(im, 0, 0, 48, 48); x.save(); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; const kk = Math.max(W / iw, H / ih) * 1.15, w = iw * kk, h = ih * kk; this.lay.getContext('2d').drawImage(this.tiny, 0, 0, 160, 160); x.drawImage(this.tiny, (W - w) / 2, (H - h) / 2, w, h); x.fillStyle = `rgba(0,0,0,${dim})`; x.fillRect(0, 0, W, H); x.restore(); };
+    const blurBg = (dim = .35) => { const sf = this.soft(im); x.save(); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; const kk = Math.max(W / iw, H / ih) * 1.15, w = iw * kk, h = ih * kk; x.drawImage(sf, (W - w) / 2, (H - h) / 2, w, h); x.fillStyle = `rgba(0,0,0,${dim})`; x.fillRect(0, 0, W, H); x.restore(); };
     switch (L.mode) {
       case 'blur': { blurBg(); const b = contain(iw, ih, W, H, L.zoom || 1); x.save(); x.beginPath(); x.rect(Math.max(0, b.x), Math.max(0, b.y), Math.min(W, b.w), Math.min(H, b.h)); x.clip(); cover(x, im, iw, ih, .5 + cam.x, .5 + cam.y, cam.z, b.x, b.y, b.w, b.h); x.restore(); break; }
       case 'fit': { x.fillStyle = bg; x.fillRect(0, 0, W, H); const b = contain(iw, ih, W, H, L.zoom || 1); cover(x, im, iw, ih, .5 + cam.x, .5 + cam.y, cam.z, b.x, b.y, b.w, b.h); break; }
@@ -180,6 +182,7 @@ export class Renderer {
     const m = env.main;
     if (m?.im) { b.fillRect(0, 0, W, H); const cam = camera(clip, src, S, env.presets); this.layout(b, W, H, clip, m.im, m.w, m.h, src, cam); if (!Grade.neutral(clip.color)) { const g = this.grade.color(this.base, W, H, clip.color, src); if (g) b.drawImage(g, 0, 0); } this.drawn = true; }
     x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.globalCompositeOperation = 'source-over'; x.drawImage(this.base, 0, 0);
+    if (outroLen(clip) && t >= dur - 1e-4) { this.hits = []; this.boxes = [this.outro(x, W, H, clip, t - dur, env)]; return S; }
     const seg = clip.segs[S.i], pv = clip.segs[S.i - 1], tr = seg.tr || (pv && (Math.abs(seg.s - pv.e) > 1.5 || clip.trans.all) ? clip.trans.type : 'none'), td = Math.min(clip.trans.dur || .3, S.dur * .8);
     if (S.i && this.hasPrev && tr !== 'none' && S.local < td) this.transition(x, W, H, tr, clamp(S.local / td));
     const back = clip.broll.some(b => b.mode === 'behind' && src >= b.s && src < b.e), ok = personReady(), cv = x.canvas;
@@ -204,6 +207,21 @@ export class Renderer {
     if (w.on) { x.save(); x.globalAlpha = w.op ?? .7; const a = w.asset && env.asset(w.asset, 0, { id: 'wm', kind: 'image' }); let ww = 0, hh = 0; if (a?.im) { ww = 190 * u * w.scale; hh = ww * a.h / a.w; } const fs = 38 * u * w.scale; let tw = 0; if (w.text) { x.font = fontCss('Figtree', fs); tw = x.measureText(w.text).width; } const bw = Math.max(ww, tw), bh = hh + (tw ? fs * 1.3 : 0), X = clamp(W * w.x, bw / 2 + 44 * u, W - bw / 2 - 44 * u), Y = clamp(H * w.y, bh / 2 + 44 * u, H - bh / 2 - 44 * u); if (a?.im) x.drawImage(a.im, X - ww / 2, Y - bh / 2, ww, hh); if (tw) { x.textAlign = 'center'; x.textBaseline = 'middle'; x.shadowColor = 'rgba(0,0,0,.5)'; x.shadowBlur = 8 * u; x.fillStyle = w.color || '#fff'; x.font = fontCss('Figtree', fs); x.fillText(w.text, X, Y + bh / 2 - fs * .6); } x.restore(); boxes.push({ kind: 'wm', x: X - bw / 2, y: Y - bh / 2, w: bw, h: bh }); }
     if (clip.bar.on) { const hh = 12 * u, y = clip.bar.pos === 'top' ? 0 : H - hh; x.fillStyle = 'rgba(255,255,255,.28)'; x.fillRect(0, y, W, hh); x.fillStyle = clip.bar.color || '#F0567A'; x.fillRect(0, y, W * clamp(t / Math.max(.01, dur)), hh); }
     this.boxes = boxes; return S;
+  }
+  // Kartu penutup: ajakan mengikuti akun, tombolnya tertekan di tengah
+  outro(x, W, H, clip, t, env) {
+    const o = clip.outro, u = Math.min(W, H) / 1080, en = (clip.sub && clip.sub !== 'asli' ? clip.sub : clip.lang) === 'en', acc = o.color || env.brand?.color || '#F0567A', q = env.still && t < .05 ? 1 : ease.out(clamp(t / .45)), name = (o.text || env.brand?.handle || env.brand?.name || '@akunmu').trim(), press = clamp((t - .85) / .16), done = t > 1.02, cx = W / 2, cy = H * .47;
+    x.save(); x.globalAlpha = clamp(t / .18 + (env.still ? 1 : 0));
+    if (o.style === 'kabur') { x.imageSmoothingEnabled = true; x.drawImage(this.soft(this.base), -W * .06, -H * .06, W * 1.12, H * 1.12); x.fillStyle = 'rgba(8,20,17,.5)'; x.fillRect(0, 0, W, H); }
+    else { x.fillStyle = o.style === 'gelap' ? '#0E1C18' : acc; x.fillRect(0, 0, W, H); x.globalAlpha *= .09; x.fillStyle = '#fff'; for (const r of [300, 520, 780]) { x.beginPath(); x.arc(cx, cy - 300 * u, r * u * (.8 + .2 * q), 0, 7); x.fill(); } x.globalAlpha = clamp(t / .18 + (env.still ? 1 : 0)); }
+    x.translate(cx, cy + (1 - q) * 90 * u); x.textAlign = 'center'; x.textBaseline = 'middle'; const btn = o.style === 'warna' || !o.style ? '#fff' : acc, ink = o.style === 'warna' || !o.style ? '#15241E' : '#fff', R = 150 * u, a = o.asset && env.asset(o.asset, 0, { id: 'outro', kind: 'image' });
+    if (a?.im) { const k = Math.min(420 * u / a.w, 300 * u / a.h); x.drawImage(a.im, -a.w * k / 2, -300 * u - a.h * k / 2, a.w * k, a.h * k); } else { x.fillStyle = btn; x.beginPath(); x.arc(0, -300 * u, R, 0, 7); x.fill(); x.fillStyle = ink; x.font = fontCss('Bricolage Grotesque', 170 * u); x.fillText((name.replace(/^@/, '')[0] || 'P').toUpperCase(), 0, -290 * u); }
+    const fit = (s, y, z, font, col, max = 940) => { x.font = fontCss(font, z * u); const k = Math.min(1, max * u / x.measureText(s).width); x.font = fontCss(font, z * u * k); x.fillStyle = col; x.fillText(s, 0, y * u); };
+    fit(name, -50, 104, 'Bricolage Grotesque', '#fff'); if (o.sub) fit(o.sub, 58, 46, 'Figtree', '#FFFFFFE0');
+    const s = 1 - .08 * Math.sin(press * Math.PI), label = done ? (en ? 'Following' : 'Mengikuti') : o.cta || (en ? 'Follow' : 'Ikuti'); x.translate(0, 200 * u); x.scale(s, s); x.font = fontCss('Poppins', 60 * u); const w = Math.max(360 * u, x.measureText(label).width + (done ? 210 : 140) * u), h = 136 * u;
+    if (done) { x.strokeStyle = btn; x.lineWidth = 6 * u; rr(x, -w / 2, -h / 2, w, h, h / 2); x.stroke(); } else { x.fillStyle = btn; rr(x, -w / 2, -h / 2, w, h, h / 2); x.fill(); } x.fillStyle = done ? btn : ink; x.fillText(label, done ? 34 * u : 0, 4 * u);
+    if (done) { const k = ease.back(clamp((t - 1.02) / .25)), X = -w / 2 + 74 * u; x.strokeStyle = btn; x.lineWidth = 11 * u; x.lineCap = x.lineJoin = 'round'; x.save(); x.translate(X, 0); x.scale(k, k); x.beginPath(); x.moveTo(-20 * u, 2 * u); x.lineTo(-5 * u, 18 * u); x.lineTo(24 * u, -18 * u); x.stroke(); x.restore(); }
+    x.restore(); return { kind: 'outro', x: cx - 480 * u, y: cy - 480 * u, w: 960 * u, h: 780 * u };
   }
   mask(x, W, H, m) {
     if (!m || m === 'none') return; x.save(); x.fillStyle = '#000'; const u = Math.min(W, H) / 1080;

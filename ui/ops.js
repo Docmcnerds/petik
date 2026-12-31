@@ -6,6 +6,7 @@ const r3 = v => Math.round(v * 1000) / 1000;
 export const FILLER = new Set('e ee eee eeee em emm emmm hm hmm hmmm mmm uh uhh um umm eh ehm anu aa aaa ah er erm'.split(' '));
 export const isFiller = w => FILLER.has(bare(w.w));
 export function withWords(c, p) { // tambah kata bila potongan dipanjangkan melewati rentang awal
+  if (c.subs?.asli) { const a = withWords({ ...c, subs: null, words: c.subs.asli.words }, p); return a.range === c.range && a.words === c.subs.asli.words ? c : { ...c, range: a.range, subs: { ...c.subs, asli: { ...c.subs.asli, words: a.words } } }; }
   const have = c.words, add = p.words.filter(w => c.segs.some(s => w.e > s.s && w.s < s.e) && !have.some(h => h.s < w.e - .01 && h.e > w.s + .01));
   const range = { s: Math.min(c.range.s, ...c.segs.map(s => s.s)), e: Math.max(c.range.e, ...c.segs.map(s => s.e)) };
   return add.length || range.s !== c.range.s || range.e !== c.range.e ? { ...c, range, words: add.length ? [...have, ...add.map(w => ({ ...w }))].sort((a, b) => a.s - b.s) : have } : c;
