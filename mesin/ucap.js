@@ -13,7 +13,7 @@ export function pieces(pk, dur, max = 28) { // potong di titik paling senyap, le
 }
 export async function transcribe(file, dur, pk, lang, size, job, tick) {
   if (!pk.length) return { words: [], lang: lang === 'auto' ? 'id' : lang };
-  const load = cpu => otak('asrLoad', { size, cpu }, { job, say: p => { if (p.size > 1e6) tick(.02, p.load < p.size ? `Mengunduh model transkrip ${Math.round(p.load / 1e6)} dari ${Math.round(p.size / 1e6)} MB, sekali saja` : 'Menyiapkan model transkrip'); } });
+  const load = cpu => otak('asrLoad', { size, cpu }, { job, say: p => { if (p.size > 1e6) tick(.02, p.load < p.size ? `Memuat model transkrip ${Math.round(p.load / 1e6)} dari ${Math.round(p.size / 1e6)} MB (cukup diunduh sekali)` : 'Menyiapkan model transkrip'); } });
   tick(.01, 'Menyiapkan model transkrip'); let dev = await load(false); job.step(); const snd = await Sound.open(file), list = pieces(pk, dur), words = []; if (!snd) return { words, lang: 'id' };
   const clip = async ([s, e]) => (await snd.block(s, Math.round((e - s) * 16000), 16000, 1))[0];
   const safe = async (cmd, a) => { try { return await otak(cmd, a, { job }); } catch (e) { job.step(); if (dev.device !== 'gpu') throw e; tick(null, 'Pindah ke mode CPU'); dev = await load(true); return otak(cmd, a, { job }); } }; // kartu grafis tertentu gagal di tengah jalan
@@ -37,6 +37,6 @@ export function tempo(x, rate, sr) {
   return out.slice(0, Math.min(out.length, Math.ceil(x.length / rate)));
 }
 export async function speak(text, { lang = 'id', voice, speed = 1 } = {}, job, tick) {
-  const r = await otak('speak', { text, lang, voice: voice || undefined, speed: lang === 'en' ? speed : 1 }, { job, say: p => p.size && tick?.(p.load < p.size ? `Mengunduh suara ${Math.round(p.load / 1e6)} dari ${Math.round(p.size / 1e6)} MB, sekali saja` : 'Menyiapkan suara') }); if (!r.pcm.length) throw new UserError('Suara untuk adegan ini kosong. Periksa tulisannya.');
+  const r = await otak('speak', { text, lang, voice: voice || undefined, speed: lang === 'en' ? speed : 1 }, { job, say: p => p.size && tick?.(p.load < p.size ? `Memuat suara ${Math.round(p.load / 1e6)} dari ${Math.round(p.size / 1e6)} MB (cukup diunduh sekali)` : 'Menyiapkan suara') }); if (!r.pcm.length) throw new UserError('Suara untuk adegan ini kosong. Periksa tulisannya.');
   return lang === 'en' ? r : { ...r, pcm: tempo(r.pcm, speed, r.sr) };
 }
