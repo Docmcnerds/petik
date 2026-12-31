@@ -44,6 +44,7 @@ const show = () => render(html`<${App} />`, document.getElementById('app'));
 (async () => {
   if ('serviceWorker' in navigator && isSecureContext) {
     const reg = navigator.serviceWorker.register('sw.js').catch(() => null);
-    if (!crossOriginIsolated && !sessionStorage.muat) { const ok = await Promise.race([reg.then(async r => { if (!r) return false; if (!navigator.serviceWorker.controller) await new Promise(d => navigator.serviceWorker.addEventListener('controllerchange', d, { once: true })); return true; }), new Promise(d => setTimeout(d, 4000, false))]); try { sessionStorage.muat = 1; } catch { } if (ok) return location.reload(); }
+    if (!crossOriginIsolated && !sessionStorage.muat) { const ok = await Promise.race([reg.then(async r => { if (!r) return false; if (!navigator.serviceWorker.controller) await new Promise(d => navigator.serviceWorker.addEventListener('controllerchange', d, { once: true })); return true; }), new Promise(d => setTimeout(d, 4000, false))]); try { sessionStorage.muat = 1; } catch { } // Muat ulang kadang diabaikan browser. Dicoba dua kali, lalu Petik tetap dibuka tanpa percepatan itu.
+      for (let i = 0; ok && i < 2; i++) { location.reload(); await new Promise(d => setTimeout(d, 1500)); } }
   } show();
 })();
