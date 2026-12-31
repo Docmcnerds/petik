@@ -15,7 +15,7 @@ import { CAPS } from '../engine/presets.js';
 import * as L from './tautan.js';
 import { check, exportKit, makeCover, render } from './render.js';
 export { fileUrl } from './aset.js';
-export const VERSION = '2.3.1';
+export const VERSION = '2.3.2';
 const { UserError, Job, addJob, editProject, getClip, loadProject, newId, clone } = G;
 const bump = c => { c.crev = (c.crev || 0) + 1; }, open = s => ({ provider: s.provider, model: s.model, telinga: s.telinga, brand: s.brand, presets: s.presets, censor: s.censor, istilah: s.istilah, hasKey: !!s.key, hasPexels: !!s.pexels });
 function opts(q) { const n = (k, d, a, b) => { const v = parseFloat(q[k]); return Number.isFinite(v) ? Math.max(a, Math.min(b, v)) : d; }, o = { lang: String(q.lang || 'auto').slice(0, 40), mode: ['auto', 'whole', 'series'].includes(q.mode) ? q.mode : 'auto', want: Math.round(n('want', 10, 1, 40)), lo: n('lo', 20, 5, 300), hi: n('hi', 60, 8, 600), part: n('part', 60, 15, 600), focus: String(q.focus || '').slice(0, 300), tidy: ['1', 'true', true].includes(q.tidy), look: q.look === 'split' ? 'split' : 'auto', cap: CAPS[q.cap] ? q.cap : '', sub: ['id', 'en'].includes(q.sub) ? q.sub : '' }; if (o.hi < o.lo + 3) o.hi = o.lo + 3; return o; }

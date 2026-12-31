@@ -64,9 +64,11 @@ export function Project({ pid }) {
   const reload = async () => { try { setP(await api('projects/' + pid)); } catch (e) { setE(e.message); } };
   useEffect(() => { reload(); return on('jobdone', j => j.pid === pid && reload()); }, [pid]);
   const clips = useMemo(() => [...(p?.clips || [])].sort((a, b) => sort === 'score' ? (b.score ?? -1) - (a.score ?? -1) : a.range.s - b.range.s), [p, sort]);
-  const susun = useSusun(clips.map(c => c.id).join() + (p?.words.length || 0)), baru = useBaru(pid, p);
+  const susun = useSusun(clips.map(c => c.id).join() + (p?.words.length || 0)), baru = useBaru(pid, p?.status === 'ready' ? p : null);
   if (err) return html`<main class="page"><div class="empty"><b>${err}</b><a class="btn" href="#/">Kembali ke beranda</a></div></main>`;
   if (!p) return html`<main class="page"><p class="memuat">Memuat klip…</p></main>`;
+  // Dibuka selagi masih diproses, atau prosesnya gagal: tunjukkan keadaannya, klipnya muncul sendiri begitu siap
+  if (p.status !== 'ready') { const j = store.jobs.find(j => j.pid === pid && !j.finished); return html`<main class="page"><div class="phead"><a class="btn ghost only" href="#/" aria-label="Kembali"><${I} n="back" /></a><div class="grow"><h1>${p.name}</h1><p>${p.status === 'importing' ? 'Klipnya muncul di sini begitu siap.' : p.error || 'Video ini gagal disiapkan.'}</p></div></div>${p.status === 'importing' ? html`<div class="tunggu"><${Siap} j=${j} /></div>` : html`<a class="btn main" href="#/">Coba video lain</a>`}</main>`; }
   const op = b => api(`projects/${pid}/clips`, { body: b }), ids = [...sel].filter(i => p.clips.some(c => c.id === i)), flip = i => setS(s => { const n = new Set(s); n.has(i) ? n.delete(i) : n.add(i); return n; });
   const del = list => run(async () => { const gone = list.map(i => ({ clip: p.clips.find(c => c.id === i), at: p.clips.findIndex(c => c.id === i) })); for (const i of list) pamit(document.querySelector(`[data-k="${i}"]`), { opacity: [1, 0], transform: ['none', 'scale(.94)'] }, 180); await op({ op: 'delete', ids: list }); setS(new Set()); await reload(); toast(list.length > 1 ? `${list.length} klip dihapus` : 'Klip dihapus', '', { label: 'Urungkan', run: guard(async () => { for (const g of gone.sort((a, b) => a.at - b.at)) await op({ op: 'restore', ...g }); reload(); }) }); });
   const ragu = hitung(p), all = ids.length ? ids : p.clips.map(c => c.id), many = ids.length ? `${ids.length} klip terpilih` : 'semua klip';
